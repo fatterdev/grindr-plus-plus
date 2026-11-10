@@ -5,7 +5,8 @@ profiles enter/leave the first available cells. This is a **lab** facility: it i
 activated by a marker file in the Grindr clone, not by a user-facing Settings toggle.
 
 **Related:** [vision.md](../vision.md), [e2e-settings-runtime-runbook.md](../e2e-settings-runtime-runbook.md),
-[adr/0002-settings-hook-truthfulness.md](../adr/0002-settings-hook-truthfulness.md)
+[adr/0002-settings-hook-truthfulness.md](../adr/0002-settings-hook-truthfulness.md),
+[two-client-triangulation.md](two-client-triangulation.md)
 
 ## 1. What is measured
 

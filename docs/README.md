@@ -16,7 +16,8 @@
 - [Morphe A](morphe-a.md) — patch orchestrator (`PatchBackend` / LSPatch integrated)
 - [Morphe B](morphe-b.md) — post-green static feature parity
 - [Lab wiki — PairIP 26.19](lab/pairip/) — TOMBSTONE + Morphe B decrypt phase 1 (ADR 0009)
-- [Lab — Grid distance mapping](lab/grid-distance-mapping.md) — spoofed-location grid capture, first-N thresholds, triangulation
+- [Lab - Grid distance mapping](lab/grid-distance-mapping.md) - spoofed-location grid capture, first-N thresholds, triangulation
+- [Lab - Two-client triangulation](lab/two-client-triangulation.md) - 2-point solver, mirror ambiguity, held-out comparison, multi-device merge
 - [Dual APK migration](dual-apk-migration.md) — `dev.fatter.gpp.morphe` / `dev.fatter.gpp.alloy`
 - [Ver.5 green checklist](ver5-green-checklist.md)
 - [E2E Settings ↔ runtime runbook](e2e-settings-runtime-runbook.md)
