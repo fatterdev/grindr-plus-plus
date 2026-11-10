@@ -1,10 +1,10 @@
 # Two-client triangulation (lab)
 
-Status: **tooling and tests complete; real two-client capture blocked by account
-provisioning and device constraints.** This document records the method, the
-implemented solver, the synthetic validation, the device state and the exact
-blockers. It does not claim real-world accuracy: no real two-client dataset was
-collected in this session.
+Status: **real two-client run completed on the A2 Lite Alloy + patched emulator.**
+The P30 cannot host the lab module on 194910 (PairIP SIGSEGV) and the Razr was
+offline. This document records the method, the solver, the real run metrics, the
+mirror ambiguity, the synthetic control, the device state and the exact limits.
+The real metric is held-out prediction consistency, not absolute accuracy.
 
 **Related:** [Grid distance mapping](grid-distance-mapping.md),
 [vision.md](../vision.md), [ADR 0002](../adr/0002-settings-hook-truthfulness.md)
@@ -180,48 +180,148 @@ the full two-device analysis pipeline.
 
 | device | state | lab delivery |
 |---|---|---|
-| Mi A2 Lite (Android 15, Magisk + Vector) | stock Grindr 26.16.1 / 179451, lab account restored | Alloy `dev.fatter.gpp.alloy` 5.0.0-dev-e9c103c installed; `GridLab active (hooks=8)` verified with the marker |
+| Mi A2 Lite (Android 15, Magisk + Vector) | stock Grindr 26.16.1 / 179451, new lab account | Alloy `dev.fatter.gpp.alloy` 5.0.0-dev-e9c103c installed; `GridLab active (hooks=8)` verified with the marker |
+| Emulator `emulator-5554` | patched stock Grindr 26.16.1 / 179451, same account; used as the second client (virtual device) | `com.grindrapp.android` rebuilt with the local embed `5.0.0-dev-a687006` (debuggable), Manager `dev.fatter.gpp.morphe` 5.0.0-dev-a687006; `GridLab active (hooks=8)` and `run-as` pull verified |
+| Huawei P30 Pro (Android 10, rootless + Shizuku 13.6.0) | stock 26.23.0 / 194910, same account; the old stock account was logged out with explicit user approval | Manager `dev.fatter.gpp.morphe` 5.0.0-dev-a687006 installed; the 194910 rootless clone was built and installed, then **uninstalled** after `libpairipcore.so` SIGSEGV. Not a lab client. |
 | Razr 50 Ultra | **offline**, not attached to adb | not repatched/verified in this session |
-| Huawei P30 Pro (Android 10, rootless + Shizuku 13.6.0) | stock auto-updated to 26.23.0 / 194910 during the session; the existing stock account was logged out with explicit user approval and is not recoverable without its credentials | Morphe `dev.fatter.gpp.morphe` 5.0.0-dev-ff74cfd installed; the generated clone was 194910 and was **uninstalled** because that rootless clone is PairIP-blocked; signup reached phone verification and is incomplete |
-| Emulator `emulator-5554` | fallback/control only; stock data cleared for the signup attempt | clone present, not used for the experiment |
 
-The A2 Lite Alloy module was verified with a marker-only activation and a
-non-UK coordinate; the marker was removed afterwards. No Settings toggle was
-added or claimed.
+A new fictitious account was created on the non-rooted P30 stock and verified
+via SMS with a dedicated number; credentials stay local and are not in this
+repository. It is not the old lab account. The same account was logged in on the
+A2 Lite Alloy, the patched emulator and the P30 stock at the same time; all
+three sessions stayed active during the checks. This is evidence that Grindr
+allows concurrent sessions for this account/build, not a guarantee for every
+version or region.
 
-### Account provisioning blocker
+## 5. Real two-client run
 
-The requested **new fictitious account** could not be completed without bypassing
-server-enforced controls:
+The run used the A2 Lite Alloy as client A and the patched emulator as client B.
+The emulator is a virtual fallback, not a phone; the P30 could not host the lab
+module (see below).
 
-- A2 Lite stock signup reached the create-account call and returned
-  `FailedInvalidCaptchaToken` / HTTP 403 (`FailedCreateAccountServerForbidden`).
-- The emulator signup reached the Play Integrity token request but did not
-  complete account creation.
-- After the P30 logout was explicitly approved, signup on the non-rooted P30
-  passed the earlier captcha/403 stage and reached **phone verification**
-  ("Verifica il tuo account"). No phone number was available; no SMS or
-  verification bypass was attempted. The signup is incomplete.
-- The existing lab account was restored on the A2 Lite after the first attempt
-  and was **not** used for the two-client experiment.
-- No captcha, Play Integrity, role/header or paywall bypass was attempted.
+```bash
+python tools/lab/grid_distance_mapping.py run-pair \
+  --serial-a 17a3c47f0305 \
+  --package-a com.grindrapp.android --manager-package-a dev.fatter.gpp.alloy \
+  --device-id-a a2 \
+  --serial-b emulator-5554 \
+  --package-b com.grindrapp.android --manager-package-b dev.fatter.gpp.morphe \
+  --device-id-b emu \
+  --center 45.4642,9.1900 \
+  --baselines 0.005,0.01,0.02 --repeat 3 --axis lon \
+  --throttle 30 --settle 5 --stable-seconds 6 --min-events 4 \
+  --max-wait 75 --launch-timeout 45 \
+  --out tmp-grid-lab/two-client-run2
+```
 
-The P30 stock account was logged out with explicit user approval and cannot be
-restored without its credentials. The P30 stock auto-update to 194910 also means
-the rootless 194910 clone is not a valid target for this test (native PairIP
-SIGSEGV). The P30 cannot install the 26.16.1 APK used on the A2 Lite because
-that APK has `minSdk=32` while the P30 runs Android 10 (API 29).
+Dataset: 9 windows (3 baselines × 3 repeats), 18 device runs, **439 unique
+profiles**, 36 profiles with a two-device pair, 403 profiles seen by one client
+only. The location spoofing was confirmed from the raw `forced` field:
 
-## 5. Synthetic validation
+| client | forced coordinates (window A/B) |
+|---|---|
+| A2 Lite | `45.4642,9.1875`, `45.4642,9.185`, `45.4642,9.18` |
+| Emulator | `45.4642,9.1925`, `45.4642,9.195`, `45.4642,9.2` |
 
-Because the real two-client capture is blocked, the solver was validated on a
-synthetic dataset in `tmp-grid-lab/synthetic-pair` (local, git-ignored, not
-committed). The dataset has two windows, two device IDs, four profiles P01-P04
-and exact distances from a known target. It is a **math/plumbing check**, not a
-Grindr measurement.
+The observed device/host offsets were 3.5–9.9 s (includes app launch latency);
+association used the explicit `windowId`, not the raw clock.
 
-Configuration: baselines 0.01° and 0.02°, median baseline 1.07 km, 8
-profile/window pairs, 16 held-out cases.
+### 5.1 Association and pair yield
+
+| metric | value |
+|---|---:|
+| windows | 9 |
+| device runs | 18 |
+| unique profiles | 439 |
+| profiles with a two-device pair | 36 |
+| profiles seen by one client only | 403 |
+| two-point profile/window pairs | 127 |
+| `ok` pairs | 44 |
+| `no_intersection` pairs | 83 |
+| ambiguous `ok` pairs (no fuzzed/bounds/prior) | 44 |
+| median spread, `ok` pairs | 53.5 m |
+| median baseline, `ok` pairs | 389.9 m |
+| median gap, `no_intersection` pairs | 79.9 m (range 7.9–469.9 m) |
+
+All 44 usable pairs are at the shortest baseline (0.005° ≈ 390 m). The 0.01°
+pairs are all `no_intersection`; the 0.02° windows produced no usable two-point
+pair at all (the common-profile set was too small). The 2-point model is
+therefore **conditional on a short baseline and consistent distances**.
+
+### 5.2 Held-out prediction
+
+305 held-out cases had a 2-point pair with candidates; 55 of them also had
+enough remaining observations for the LM solver. All 305 cases are at the 0.005°
+baseline.
+
+| model | cases | RMSE | MAE | median |
+|---|---:|---:|---:|---:|
+| 2-point, oracle candidate | 305 | 157.0 m | 100.3 m | 51.0 m |
+| 2-point, worst candidate | 305 | 157.0 m | 100.3 m | 51.0 m |
+| 2-point, chosen | 0 | — | — | — |
+| LM, all remaining observations | 55 | 248.5 m | 234.1 m | 220.5 m |
+| LM, three remaining observations | 55 | 283.8 m | 257.5 m | 257.2 m |
+
+Paired 55-case subset (same held-out targets):
+
+| model | MAE | RMSE | wins vs LM |
+|---|---:|---:|---:|
+| 2-point, oracle | 193.7 m | 217.1 m | 43 / 55 |
+| 2-point, worst | 193.7 m | 217.1 m | 43 / 55 |
+| LM | 234.1 m | 248.5 m | — |
+
+The oracle and worst candidates are numerically identical on this dataset:
+choosing the other side of the baseline does not change the **predicted
+distance** to the held-out observer. The mirror ambiguity is therefore
+**positional**, not distance-predictive: the main `ok` pairs have a median
+candidate spread of 53.5 m, but the held-out distance error is insensitive to
+which side is chosen. There is no fuzzed point in the real captures (0 of 9,120
+`ProfileItemData` events carried `fuzzedLat/fuzzedLon`), and the map bounds did
+not separate the candidates, so the chosen side remains unresolved.
+
+### 5.3 Grid context
+
+| metric | value |
+|---|---:|
+| first-N boundary median | 173 m |
+| first-N boundary range | 135 m – 40.3 km |
+| entry / exit events | 432 / 408 |
+| overlap median | 0% |
+| single-client LM profiles | 87 |
+| LM residual ≤ 150 m | 59 |
+| LM residual median | 123 m |
+
+The first-N set is almost completely re-randomized between windows (0% median
+overlap), and one outlier at 40.3 km shows that the first page is not a stable
+distance band. The 2-point pairs are a small common subset of a much larger,
+rapidly changing population.
+
+### 5.4 Interpretation
+
+- On the only usable baseline, the 2-point model predicts the held-out
+  **distance** better than the single-client LM on the paired subset: 193.7 m
+  vs 234.1 m MAE, 43 wins out of 55. This supports the hypothesis for
+  **distance consistency**, not for a unique position.
+- The mirror side is unresolved and the two candidates are both consistent with
+  the held-out distance; the main pair spread is 53.5 m (median), and the
+  held-out spread is larger (376 m median). Without fuzzed coordinates, bounds
+  or a prior, the 2-point result is a pair of positions, not one position.
+- 83 of 127 pairs (65%) do not intersect at all; the median gap is 79.9 m. The
+  0.01°/0.02° baselines produced no usable pairs. Grindr's rounded/fuzzed
+  distances make the two-circle model fragile, especially as the baseline
+  grows.
+- The claim "two points are more precise than a single client with 3+ points"
+  is therefore **not generally proven**. It is conditionally supported for
+  distance prediction at 0.005° on a small common-profile subset, with a high
+  failure rate and an unresolved positional ambiguity.
+
+## 6. Synthetic control
+
+The solver was also checked on an exact synthetic dataset in
+`tmp-grid-lab/synthetic-pair` (local, git-ignored, not committed). It is a
+math/plumbing control, not a Grindr measurement. Two windows, two device IDs,
+four profiles P01-P04, exact distances from a known target; baselines 0.01° and
+0.02°, median baseline 1.07 km, 8 profile/window pairs, 16 held-out cases.
 
 | model | cases | RMSE | MAE | median |
 |---|---:|---:|---:|---:|
@@ -237,59 +337,47 @@ Median mirror spread: **1.33 km**. Paired cases: 8; all 8 are ties within the
 Without the fuzzed coordinates, all 8 pairs remain **ambiguous**; the chosen
 error is undefined, the oracle is 0.018 m MAE and the worst candidate is
 490.9 m MAE. Supplying bounds that contain only the north side resolves all 16
-held-out cases via `bounds`, with 0.018 m MAE. This is the intended reading:
+held-out cases via `bounds`, with 0.018 m MAE. This shows that a reliable
+disambiguator makes 2-point as good as LM on exact data; without one, the mirror
+ambiguity is about 1.3 km and the wrong side costs hundreds of metres. Real
+Grindr distances are rounded/fuzzed, so the real errors above are larger.
 
-- a reliable disambiguator makes 2-point as good as LM on exact synthetic data;
-- without one, the mirror ambiguity is about 1.3 km and picking the wrong side
-  costs hundreds of metres;
-- real Grindr distances are rounded/fuzzed and sometimes hidden, so real errors
-  will be larger than these synthetic numbers.
+## 7. What was not possible, and why
 
-## 6. What was not possible, and why
-
-1. **Real two-client capture**: no verified new account. A2 Lite signup is
-   blocked by captcha/403; the emulator is blocked by Play Integrity; the P30
-   signup reached phone verification and no number was available. Using the
-   existing lab account would violate the "new account" requirement.
-2. **Phone verification**: not bypassed. A dedicated number (or a pre-verified
-   account) is required.
-3. **Simultaneous same-account sessions**: not tested, because there is no new
-   account. Grindr may reject or displace one session; this must be verified
-   before claiming coordination.
-4. **Razr 50 Ultra**: offline; the clone was not repatched with the latest
-   `assembleEmbedDebug` and `-l 1`.
-5. **P30 as second client**: stock auto-updated to 194910; the rootless 194910
-   clone is PairIP-blocked. A 26.20.0/187695 APK was not available locally, and
-   the 26.16.1 APK is not installable on Android 10.
-6. **Ground truth**: none. The held-out metric is prediction consistency, not
+1. **P30 as a lab client**: the 194910 rootless clone installed but crashed in
+   `libpairipcore.so` (SIGSEGV), the documented PairIP limit. The Razr builds
+   (26.16.1 / 179451 and 26.19.0 / 185656) have `minSdk=32`; the P30 runs
+   Android 10 (API 29) and cannot install them. A 26.20.0 / 187695 APK (the
+   last compatible version) was not available locally.
+2. **Razr 50 Ultra**: offline; not repatched with the latest `assembleEmbedDebug`
+   and `-l 1` in this session.
+3. **Real second phone**: the second client is the emulator, a virtual fallback,
+   not a physical phone.
+4. **Fuzzed-coordinate disambiguation**: the server omitted `fuzzedLat/fuzzedLon`
+   in all real `ProfileItemData` events, and map bounds did not separate the
+   mirror candidates. The chosen side is therefore unresolved.
+5. **Ground truth**: none. The held-out metric is prediction consistency, not
    absolute accuracy.
-7. **Server-enforced ranking**: first-N composition, boosted/roaming profiles
+6. **Server-enforced ranking**: first-N composition, boosted/roaming profiles
    and hidden distances are observed, not controlled. No bypass was attempted.
+7. **Simultaneous sessions**: three sessions (A2 Lite, emulator, P30 stock)
+   stayed active in this configuration; this is evidence, not a guarantee for
+   every version or region.
 
-## 7. Next steps (need a decision)
+## 8. Next steps
 
-To complete the real experiment, one of these is required:
+- Obtain a 26.20.0 / 187695 APK for the P30, or bring the Razr online with its
+  working clone, to repeat the run on two physical phones.
+- Add a reliable independent disambiguator: a third observation used only for
+  disambiguation (not scoring), a prior from a previous window, or a server
+  fuzzed point when present.
+- Keep the shortest baseline (0.005°) for pair yield; the 0.01°/0.02° baselines
+  did not produce usable two-circle geometry with these rounded distances.
+- Use a position metric with ground truth if available; otherwise report the
+  pair spread and the oracle/worst bounds alongside the distance error.
 
-- provide a dedicated phone number for the P30 phone-verification step (the
-  code must be relayed locally; no SMS bypass); or
-- provide a new lab account that is already verified; or
-- approve a different account-provisioning path.
 
-The P30 stock is currently at the phone-verification screen for the pending
-signup. Do not tap "INVIA CODICE" without a dedicated number.
-
-Once an account exists, the intended run is:
-
-1. log in the new account on the A2 Lite Alloy (26.16.1) and on a second client
-   (Razr clone 26.16.1 with `-l 1`, or P30 with a compatible 26.20.0 build);
-2. run `run-pair` with baselines 0.005°, 0.01°, 0.02°, three repeats each,
-   `--throttle 30`;
-3. verify whether the same account can hold two simultaneous sessions; if not,
-   stop and request a second account instead of faking coordination;
-4. analyze with `--disambiguation auto --bounds ...` and report chosen/oracle/
-   worst, LM comparison, ambiguity and association diagnostics.
-
-## 8. Safety and data handling
+## 9. Safety and data handling
 
 - Raw sessions contain profile IDs/names and stay in `tmp-grid-lab/` (ignored by
   git); they are never committed.
