@@ -247,6 +247,110 @@ class MultiDeviceDatasetTest(unittest.TestCase):
         self.assertEqual("center", metadata["r1"]["label"])
 
 
+class CleanPipelineTest(unittest.TestCase):
+    target = (45.0100, 9.0050)
+    windows = [
+        ("pair-r1", 45.0, 9.0, 45.0, 9.01),
+        ("disamb-n", 45.02, 9.005, None, None),
+        ("holdout-s", 44.995, 9.0, None, None),
+    ]
+
+    def _build(self, root: Path) -> None:
+        runs = []
+        for window_id, lat_a, lon_a, lat_b, lon_b in self.windows:
+            observers = [("a", lat_a, lon_a)]
+            if lat_b is not None and lon_b is not None:
+                observers.append(("b", lat_b, lon_b))
+            for device_id, lat, lon in observers:
+                run_id = f"{window_id}-{device_id}"
+                write_session(
+                    root / "raw" / device_id / f"session-{run_id}.jsonl",
+                    run_id,
+                    lat,
+                    lon,
+                    self.target,
+                    ["301", "302"],
+                    device_id=device_id,
+                    window_id=window_id,
+                )
+                runs.append(
+                    {
+                        "sequence": len(runs) + 1,
+                        "runId": run_id,
+                        "label": f"{window_id}-{device_id}",
+                        "lat": lat,
+                        "lon": lon,
+                        "deviceId": device_id,
+                        "windowId": window_id,
+                    }
+                )
+        manifest = {
+            "mode": "two-device",
+            "devices": [{"id": "a"}, {"id": "b"}],
+            "windows": [
+                {
+                    "windowId": window_id,
+                    "label": window_id,
+                    "latA": lat_a,
+                    "lonA": lon_a,
+                    "latB": lat_b,
+                    "lonB": lon_b,
+                    "runs": [run for run in runs if run["windowId"] == window_id],
+                }
+                for window_id, lat_a, lon_a, lat_b, lon_b in self.windows
+            ],
+            "runs": runs,
+        }
+        (root / "manifest.json").write_text(
+            json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+        )
+
+    def test_clean_roles_pipeline(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self._build(root)
+            summary = analyze_outputs(
+                root,
+                first_n=24,
+                columns=3,
+                rows=3,
+                anonymize=True,
+                include_names=False,
+                clean_pair_windows=("pair",),
+                clean_disambiguation_windows=("disamb",),
+                clean_score_windows=("holdout",),
+                clean_disambiguation="heldout",
+            )
+            clean = summary["clean_holdout"]["summary"]
+            self.assertIsNotNone(clean)
+            self.assertGreaterEqual(clean["cases"], 1)
+            self.assertGreaterEqual(clean["disambiguated"], 1)
+            self.assertEqual(0, clean["ambiguous"])
+            self.assertTrue((root / "clean_holdout.csv").is_file())
+            self.assertIn(
+                "Clean disambiguation hold-out",
+                (root / "report.md").read_text(encoding="utf-8"),
+            )
+            csv_text = (root / "clean_holdout.csv").read_text(encoding="utf-8")
+            self.assertIn("P01", csv_text)
+            self.assertNotIn("301", csv_text)
+
+    def test_clean_roles_are_optional(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            self._build(root)
+            summary = analyze_outputs(
+                root,
+                first_n=24,
+                columns=3,
+                rows=3,
+                anonymize=True,
+                include_names=False,
+            )
+            self.assertIsNone(summary["clean_holdout"]["summary"])
+            self.assertFalse((root / "clean_holdout.csv").is_file())
+
+
 class PairSpecTest(unittest.TestCase):
     def test_parse_pair_spec(self):
         windows = parse_pair_spec("one:45.0,9.0:45.0,9.01;two:45.1,9.1:45.2,9.2")
