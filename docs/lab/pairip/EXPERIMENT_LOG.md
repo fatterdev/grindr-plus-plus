@@ -151,3 +151,28 @@ When you learn something new, **append a dated section** below rather than rewri
 - On-disk `libsqliteJni` `JNI_OnLoad` matches tombstone ciphertext; stock process RX is plaintext AArch64.
 - Landed `PairIpStaticDecrypt` + `scripts/pairip_dump_natives.py` + pack `pairip-decrypt/185656/`.
 - Next proof: Morphe Install embed with pack staged → Grindr++ clone boot on 185656.
+
+#### 2026-11-10 — phase 2 on 194910 (ARM64)
+
+- New tool `scripts/pairip_dump_libs.py`: dumps every `r-xp` map of the arm64 split from a stock
+  process in timed passes and diffs at real `.so` offsets. Stock 194910 run:
+  `libpairipcore.so` diff **0**, `libsqliteJni.so` diff **50 923 B / 193 ranges** (`0x48778..0x54f28`);
+  crashlytics/datastore libs diff 0. → pack 194910 reproduces the stock decryption exactly.
+- `libpairipcore.so` is plaintext on disk and in memory; there is nothing to splice for it.
+- Clone crash reproduced (`tombstone_29`): SIGSEGV `libpairipcore.so+0x470f4`, fault
+  `0x005f5e3333841dda`, `x8` = PairIP VM asset buffer (`\0IAP\x02`, `assets/8aIgK4uyDE1ZHC20`),
+  `x29` = tagged garbage pointer. Crash happens ~0.2 s after the lib loads, before any Java PairIP log.
+- Isolation matrix (all variants crash identically):
+  | Variant | Result |
+  |---|---|
+  | manager clone (splice + DEX stubs) | SIGSEGV 0x470f4 |
+  | stock origin APK (no DEX stubs) | SIGSEGV 0x470f4 |
+  | stock encrypted `libsqliteJni` in split (no splice) | SIGSEGV 0x470f4 |
+  | LSPatch faking the real Play certificate | SIGSEGV 0x470f4 |
+  → Morphe B is exonerated; the LSPatch **embed** runtime is the remaining delta.
+- Stock 194910 on the A2 Lite is currently gated by Play licensing (`LicenseActivity`, "Scarica questa
+  app da Play") after an adb upgrade; natives still load before the gate, so the dump is valid.
+- Track B cross-check: 187695 / 26.20.0 clone on the P30 crashes at the same `libpairipcore` map
+  offset `0x140d000` → generic PairIP-vs-LSPatch blocker.
+- Next: LSPatch in-place mode (no `origin.apk` embed) / package-name control / VM init RE.
+  Full report: [PHASE2_194910.md](PHASE2_194910.md).
