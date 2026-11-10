@@ -134,6 +134,25 @@ class Device:
         Path(local).parent.mkdir(parents=True, exist_ok=True)
         self.run("pull", remote, str(local), timeout=180)
 
+    def pull_via_run_as(self, package: str, remote: str, local: Path | str) -> bool:
+        """Read an app-private/external file via `run-as` (debuggable builds)."""
+        if self.dry_run:
+            return False
+        destination = Path(local)
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        command = self._base() + ["exec-out", "run-as", package, "cat", remote]
+        try:
+            with destination.open("wb") as handle:
+                result = subprocess.run(
+                    command,
+                    stdout=handle,
+                    stderr=subprocess.PIPE,
+                    timeout=180,
+                )
+        except (FileNotFoundError, subprocess.TimeoutExpired):
+            return False
+        return result.returncode == 0 and destination.is_file()
+
     def exists(self, remote: str) -> bool:
         if self.dry_run:
             return False
@@ -288,7 +307,11 @@ class GridLab:
         remote = self.session_path(run_id)
         if not self.device.exists(remote):
             return False
-        self.device.pull(remote, destination)
+        try:
+            self.device.pull(remote, destination)
+        except AdbError:
+            if not self.device.pull_via_run_as(self.package, remote, destination):
+                return False
         return destination.is_file()
 
     def set_location(self, lat: float, lon: float) -> None:
