@@ -612,6 +612,47 @@ class TwoPointTest(unittest.TestCase):
         chosen = fit.candidates[decision.chosen_index]  # type: ignore[index]
         self.assertGreater(chosen.lat, 45.005)
 
+    def test_heldout_observation_disambiguates_when_off_baseline(self):
+        target_lat, target_lon = 45.0100, 9.0050
+        a = (45.0000, 9.0000)
+        b = (45.0000, 9.0100)
+        fit = fit_two_point(
+            observation("p1", *a, haversine_m(*a, target_lat, target_lon)),
+            observation("p1", *b, haversine_m(*b, target_lat, target_lon)),
+        )
+        assert fit is not None
+        third = observation(
+            "p1",
+            45.0200,
+            9.0050,
+            haversine_m(45.0200, 9.0050, target_lat, target_lon),
+            run_id="run-3",
+        )
+        decision = disambiguate_two_point(fit, held_out=[third], method="heldout")
+        self.assertEqual("heldout", decision.method)
+        chosen = fit.candidates[decision.chosen_index]  # type: ignore[index]
+        self.assertGreater(chosen.lat, 45.005)
+
+    def test_collinear_heldout_observation_stays_ambiguous(self):
+        target_lat, target_lon = 45.0100, 9.0050
+        a = (45.0000, 9.0000)
+        b = (45.0000, 9.0100)
+        fit = fit_two_point(
+            observation("p1", *a, haversine_m(*a, target_lat, target_lon)),
+            observation("p1", *b, haversine_m(*b, target_lat, target_lon)),
+        )
+        assert fit is not None
+        third = observation(
+            "p1",
+            45.0000,
+            9.0050,
+            haversine_m(45.0000, 9.0050, target_lat, target_lon),
+            run_id="run-3",
+        )
+        decision = disambiguate_two_point(fit, held_out=[third], method="heldout")
+        self.assertIsNone(decision.chosen_index)
+        self.assertEqual("ambiguous", decision.method)
+
     def test_degenerate_baseline(self):
         fit = fit_two_point(
             observation("p1", 45.0, 9.0, 100.0),

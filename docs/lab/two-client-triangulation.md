@@ -279,7 +279,28 @@ which side is chosen. There is no fuzzed point in the real captures (0 of 9,120
 `ProfileItemData` events carried `fuzzedLat/fuzzedLon`), and the map bounds did
 not separate the candidates, so the chosen side remains unresolved.
 
-### 5.3 Grid context
+### 5.3 Third-observation disambiguation (collinearity check)
+
+A separate pass used a third observation only to choose the mirror side and a
+fourth, different observation only for scoring. Profiles with at least four
+distinct observations: 145 profiles, 748 cases.
+
+| model | cases | RMSE | MAE | median |
+|---|---:|---:|---:|---:|
+| 2-point, chosen by third observation | 0 | — | — | — |
+| 2-point, oracle candidate | 748 | 113.9 m | 59.7 m | 0.0 m |
+| 2-point, worst candidate | 748 | 113.9 m | 59.7 m | 0.0 m |
+| LM, all except the scored observation | 454 | 147.1 m | 113.7 m | 111.2 m |
+
+All 748 cases remained **ambiguous**: the third observation could not separate
+the mirror candidates. The reason is geometric, not just missing fuzzed data:
+all windows in this run moved only longitude, so every observer lies on the same
+latitude line. A third observer on that line is equidistant to both mirror
+candidates. The 2-point oracle is still better than LM (59.7 m vs 113.7 m MAE),
+but the side is unresolved. A non-collinear third coordinate (a north/south or
+diagonal window) is required for this criterion to work.
+
+### 5.4 Grid context
 
 | metric | value |
 |---|---:|
@@ -296,7 +317,7 @@ overlap), and one outlier at 40.3 km shows that the first page is not a stable
 distance band. The 2-point pairs are a small common subset of a much larger,
 rapidly changing population.
 
-### 5.4 Interpretation
+### 5.5 Interpretation
 
 - On the only usable baseline, the 2-point model predicts the held-out
   **distance** better than the single-client LM on the paired subset: 193.7 m
@@ -356,11 +377,15 @@ Grindr distances are rounded/fuzzed, so the real errors above are larger.
 4. **Fuzzed-coordinate disambiguation**: the server omitted `fuzzedLat/fuzzedLon`
    in all real `ProfileItemData` events, and map bounds did not separate the
    mirror candidates. The chosen side is therefore unresolved.
-5. **Ground truth**: none. The held-out metric is prediction consistency, not
+5. **Non-collinear disambiguation**: all windows moved only longitude, so the
+   observers were collinear and the third-observation criterion could not
+   separate the mirror candidates (748/748 ambiguous). A north/south or diagonal
+   window is required.
+6. **Ground truth**: none. The held-out metric is prediction consistency, not
    absolute accuracy.
-6. **Server-enforced ranking**: first-N composition, boosted/roaming profiles
+7. **Server-enforced ranking**: first-N composition, boosted/roaming profiles
    and hidden distances are observed, not controlled. No bypass was attempted.
-7. **Simultaneous sessions**: three sessions (A2 Lite, emulator, P30 stock)
+8. **Simultaneous sessions**: three sessions (A2 Lite, emulator, P30 stock)
    stayed active in this configuration; this is evidence, not a guarantee for
    every version or region.
 
@@ -368,9 +393,9 @@ Grindr distances are rounded/fuzzed, so the real errors above are larger.
 
 - Obtain a 26.20.0 / 187695 APK for the P30, or bring the Razr online with its
   working clone, to repeat the run on two physical phones.
-- Add a reliable independent disambiguator: a third observation used only for
-  disambiguation (not scoring), a prior from a previous window, or a server
-  fuzzed point when present.
+- Add a reliable independent disambiguator: a third observation **off the
+  baseline** (north/south or diagonal window) used only for disambiguation, a
+  prior from a previous window, or a server fuzzed point when present.
 - Keep the shortest baseline (0.005°) for pair yield; the 0.01°/0.02° baselines
   did not produce usable two-circle geometry with these rounded distances.
 - Use a position metric with ground truth if available; otherwise report the
