@@ -466,3 +466,14 @@ physical client on both 194910 and 187695. The A2 Lite + patched emulator pair
 remains the working configuration. The next PairIP test is LSPatch **in-place**
 (keep the app DEX in the wrapper so `sourceDir` still has `classes*.dex`), then
 a package-name control; see the phase-2 report for the full next-step list.
+
+### Integration verification
+
+Merged order: **Track B, then Track A**. Both worktrees and branches were kept;
+nothing was pushed. On the integration branch:
+
+- Python lab tests: **42/42 OK**.
+- `:app:testMorpheDebugUnitTest`: OK (`PairIpStaticDecryptTest` 9/9,
+  `PlayGrindrDownloadStepTargetTest` 4/4).
+- `assembleMorpheDebug`, `assembleEmbedDebug`, `assembleAlloyDebug`: OK.
+- `scripts/validate_mapping_packs.py`: PASS (tip 194910 has a pack).
