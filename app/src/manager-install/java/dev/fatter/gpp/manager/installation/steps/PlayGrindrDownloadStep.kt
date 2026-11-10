@@ -1,8 +1,10 @@
 package dev.fatter.gpp.manager.installation.steps
 
 import android.content.Context
+import com.aurora.gplayapi.PlayClient
 import com.aurora.gplayapi.model.AppFile
 import dev.fatter.gpp.manager.play.PlayStoreSession
+import dev.fatter.gpp.manager.utils.DownloadResult
 import dev.fatter.gpp.manager.utils.download
 import dev.fatter.gpp.manager.utils.validateFile
 import java.io.File
@@ -10,6 +12,7 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
+import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
 
 /**
@@ -22,20 +25,34 @@ import org.json.JSONObject
  * Pack-aware: prefer the highest versionCode listed in assets `mappings/index.json` when
  * Play delivery allows it (see ADR 0003). Soft-fail back to Play tip on delivery errors.
  * No BuildConfig / hardcoded Grindr tip destiny.
+ *
+ * [requestedVersionCode] is an explicit, opt-in override used by lab probes; `0` keeps the
+ * production pack-aware behavior. It never becomes the product default.
  */
 class PlayGrindrDownloadStep(
     private val bundleFile: File,
+    private val requestedVersionCode: Long = 0L,
+    private val fallbackToTipOnFailure: Boolean = true,
+    /**
+     * Transport injection for lab probes (default = product fetch2 downloader). A lab probe
+     * can pass a sequential downloader when fetch2's parallel downloader hits TLS errors.
+     */
+    private val downloadFile: suspend (Context, File, String, Print) -> DownloadResult =
+        { context, out, url, print -> download(context, out, url, print) },
 ) : BaseStep() {
 
     override val name = "Downloading Grindr (Play)"
 
     override suspend fun doExecute(context: Context, print: Print) {
-        if (bundleFile.exists() && bundleFile.length() > 0 && validateFile(bundleFile)) {
+        val explicitRequest = requestedVersionCode > 0L
+        if (!explicitRequest &&
+            bundleFile.exists() && bundleFile.length() > 0 && validateFile(bundleFile)
+        ) {
             print("Existing Grindr bundle found, skipping Play download")
             return
         }
 
-        val preferredVersionCode = preferredPackVersionCode(context)
+        val preferredVersionCode = if (explicitRequest) 0L else preferredPackVersionCode(context)
 
         print("Authenticating with Play (anonymous session)...")
         val play = try {
@@ -56,12 +73,26 @@ class PlayGrindrDownloadStep(
         }
 
         val tipVersionCode = app.versionCode
-        var versionCode = tipVersionCode
-        val softPreferTarget = preferredVersionCode > 0L &&
-            tipVersionCode > 0L &&
-            preferredVersionCode != tipVersionCode
+        print(
+            "Play app details: ${app.displayName} versionCode=$tipVersionCode " +
+                "versionName=${app.versionName}"
+        )
 
-        if (preferredVersionCode > 0L) {
+        val versionCode = deliveryTargetVersionCode(
+            requested = requestedVersionCode,
+            packPreferred = preferredVersionCode,
+            tip = tipVersionCode,
+        )
+        if (versionCode <= 0L) {
+            throw IOException("Play returned invalid versionCode for Grindr")
+        }
+
+        if (explicitRequest) {
+            print(
+                "Explicit versionCode request=$requestedVersionCode " +
+                    "(lab override; fallbackToTip=$fallbackToTipOnFailure)"
+            )
+        } else if (preferredVersionCode > 0L) {
             if (tipVersionCode == preferredVersionCode) {
                 print(
                     "Play tip matches preferred target versionCode=$versionCode " +
@@ -73,45 +104,45 @@ class PlayGrindrDownloadStep(
                         "mapping-pack versionCode=$preferredVersionCode — " +
                         "soft-preferring pack for delivery"
                 )
-                versionCode = preferredVersionCode
             }
         }
-        if (versionCode <= 0L) {
-            throw IOException("Play returned invalid versionCode for Grindr")
-        }
 
+        val softPreferTarget = versionCode != tipVersionCode && tipVersionCode > 0L
         val offerType = if (app.offerType > 0) app.offerType else 1
         print("Requesting delivery for ${app.displayName} vc=$versionCode ot=$offerType...")
 
         val files = try {
-            play.delivery.resolve(
-                packageName = PlayStoreSession.GRINDR_PACKAGE,
-                versionCode = versionCode,
-                offerType = offerType,
-            )
+            resolveDelivery(play, versionCode, offerType)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            if (softPreferTarget) {
-                print(
-                    "Preferred versionCode=$preferredVersionCode delivery failed " +
-                        "(${e.message}); falling back to Play tip=$tipVersionCode"
-                )
-                versionCode = tipVersionCode
-                print("Requesting delivery for ${app.displayName} vc=$versionCode ot=$offerType...")
-                try {
-                    play.delivery.resolve(
-                        packageName = PlayStoreSession.GRINDR_PACKAGE,
-                        versionCode = versionCode,
-                        offerType = offerType,
-                    )
-                } catch (fallback: Exception) {
-                    throw IOException(
-                        "Play purchase/delivery failed for tip vc=$tipVersionCode: ${fallback.message}",
-                        fallback
-                    )
-                }
-            } else {
-                throw IOException("Play purchase/delivery failed: ${e.message}", e)
+            print("Play delivery FAILED for vc=$versionCode: ${describe(e)}")
+            val mayFallBack = softPreferTarget && (!explicitRequest || fallbackToTipOnFailure)
+            if (!mayFallBack) {
+                throw IOException("Play purchase/delivery failed for vc=$versionCode: ${describe(e)}", e)
             }
+
+            print("Falling back to Play tip=$tipVersionCode")
+            print("Requesting delivery for ${app.displayName} vc=$tipVersionCode ot=$offerType...")
+            try {
+                resolveDelivery(play, tipVersionCode, offerType)
+            } catch (fallback: CancellationException) {
+                throw fallback
+            } catch (fallback: Exception) {
+                print("Play delivery FAILED for tip vc=$tipVersionCode: ${describe(fallback)}")
+                throw IOException(
+                    "Play purchase/delivery failed for tip vc=$tipVersionCode: ${describe(fallback)}",
+                    fallback
+                )
+            }
+        }
+
+        print("Play delivery returned ${files.size} file(s):")
+        files.forEachIndexed { index, file ->
+            print(
+                "  (${index + 1}) type=${file.type} name=${file.name} " +
+                    "vc=${file.versionCode} size=${file.size}"
+            )
         }
 
         val apkFiles = files.filter {
@@ -133,8 +164,11 @@ class PlayGrindrDownloadStep(
                 val fileName = playFile.name.ifBlank { "split-$index.apk" }
                     .let { if (it.endsWith(".apk", ignoreCase = true)) it else "$it.apk" }
                 val out = File(workDir, fileName)
-                print("  (${index + 1}/${apkFiles.size}) ${out.name} (${playFile.size / 1024}KB)")
-                val result = download(context, out, playFile.url, print)
+                print(
+                    "  (${index + 1}/${apkFiles.size}) ${out.name} " +
+                        "vc=${playFile.versionCode} (${playFile.size / 1024}KB)"
+                )
+                val result = downloadFile(context, out, playFile.url, print)
                 if (!result.success || !out.exists() || out.length() <= 0) {
                     throw IOException("Failed to download ${out.name}: ${result.reason}")
                 }
@@ -159,7 +193,37 @@ class PlayGrindrDownloadStep(
         }
     }
 
+    private suspend fun resolveDelivery(
+        play: PlayClient,
+        versionCode: Long,
+        offerType: Int,
+    ): List<AppFile> = play.delivery.resolve(
+        packageName = PlayStoreSession.GRINDR_PACKAGE,
+        versionCode = versionCode,
+        offerType = offerType,
+    )
+
+    /** Includes the exception class so Play refusals are reproducible from logs. */
+    private fun describe(e: Exception): String =
+        "${e.javaClass.simpleName}: ${e.message ?: "no message"}"
+
     companion object {
+        /**
+         * Delivery target selection, pure so it is unit-testable.
+         *
+         * Explicit lab request wins; otherwise the newest pack-known versionCode; otherwise
+         * Play's tip. A result of `0` means no valid target was available.
+         */
+        fun deliveryTargetVersionCode(
+            requested: Long,
+            packPreferred: Long,
+            tip: Long,
+        ): Long = when {
+            requested > 0L -> requested
+            packPreferred > 0L -> packPreferred
+            else -> tip
+        }
+
         /** Highest versionCode from embedded mapping index; 0 if unavailable. */
         fun preferredPackVersionCode(context: Context): Long {
             return try {
