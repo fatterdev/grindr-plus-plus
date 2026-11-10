@@ -89,6 +89,12 @@ object GridLab {
 
         runCatching {
             writer = OutputStreamWriter(FileOutputStream(output, true), Charsets.UTF_8)
+            // Host-side lab pulls run as the adb shell user; make the capture
+            // readable without root. The file stays in the app's external dir.
+            runCatching {
+                output.setReadable(true, false)
+                output.setWritable(true, false)
+            }
             writeLine(
                 JSONObject().apply {
                     put("type", "session")
