@@ -1,10 +1,11 @@
 # Two-client triangulation (lab)
 
 Status: **real two-client run completed on the A2 Lite Alloy + patched emulator.**
-The P30 cannot host the lab module on 194910 (PairIP SIGSEGV) and the Razr was
-offline. This document records the method, the solver, the real run metrics, the
-mirror ambiguity, the synthetic control, the device state and the exact limits.
-The real metric is held-out prediction consistency, not absolute accuracy.
+The P30 cannot host the lab module on 194910 (PairIP SIGSEGV); the 26.20.0 /
+187695 fallback is PairIP-blocked too (§10), and the Razr was offline. This
+document records the method, the solver, the real run metrics, the mirror
+ambiguity, the synthetic control, the device state and the exact limits. The real
+metric is held-out prediction consistency, not absolute accuracy.
 
 **Related:** [Grid distance mapping](grid-distance-mapping.md),
 [vision.md](../vision.md), [ADR 0002](../adr/0002-settings-hook-truthfulness.md)
@@ -367,10 +368,11 @@ Grindr distances are rounded/fuzzed, so the real errors above are larger.
 ## 7. What was not possible, and why
 
 1. **P30 as a lab client**: the 194910 rootless clone installed but crashed in
-   `libpairipcore.so` (SIGSEGV), the documented PairIP limit. The Razr builds
-   (26.16.1 / 179451 and 26.19.0 / 185656) have `minSdk=32`; the P30 runs
-   Android 10 (API 29) and cannot install them. A 26.20.0 / 187695 APK (the
-   last compatible version) was not available locally.
+   `libpairipcore.so` (SIGSEGV), the documented PairIP limit. The 26.20.0 /
+   187695 fallback was tested on 2026-11-10: Play serves it (minSdk 26 with an
+   SDK 29 profile), but the clone crashes in the same PairIP native path (§10).
+   The Razr builds (26.16.1 / 179451 and 26.19.0 / 185656) have `minSdk=32`;
+   the P30 runs Android 10 (API 29) and cannot install them.
 2. **Razr 50 Ultra**: offline; not repatched with the latest `assembleEmbedDebug`
    and `-l 1` in this session.
 3. **Real second phone**: the second client is the emulator, a virtual fallback,
@@ -392,8 +394,10 @@ Grindr distances are rounded/fuzzed, so the real errors above are larger.
 
 ## 8. Next steps
 
-- Obtain a 26.20.0 / 187695 APK for the P30, or bring the Razr online with its
-  working clone, to repeat the run on two physical phones.
+- The 26.20.0 / 187695 APK is now available and Play-served, but its clone is
+  PairIP-blocked like 194910 (§10). To repeat the run on two physical phones,
+  either solve the PairIP/LSPatch blocker (LSPatch in-place or package-name
+  control) or bring the Razr online with its working clone.
 - Add a reliable independent disambiguator: a third observation **off the
   baseline** (north/south or diagonal window) used only for disambiguation, a
   prior from a previous window, or a server fuzzed point when present.
@@ -413,3 +417,52 @@ Grindr distances are rounded/fuzzed, so the real errors above are larger.
 - UK coordinates are not used; the lab aborts on the age-verification dialog.
 - The account is throttled (`--throttle` default 30 s) and no real user is
   contacted.
+
+## 10. 2026-11-10 parallel tracks — PairIP phase 2 and Play 187695
+
+Two parallel lab tracks closed the remaining P30 question and re-checked the
+PairIP blocker. Both branches were merged into the integration branch after
+their unit tests and builds passed.
+
+### Track B — Play 187695 / 26.20.0
+
+- Play **serves 187695** (no refusal): the tip is 194910 / 26.23.0, but an
+  explicit `delivery.resolve(..., 187695, ...)` returns base + arm64 + xxhdpi.
+- The product profile `px_9a` (SDK 35) gets a **minSdk 32** variant; a lab
+  SDK 29 profile gets **minSdk 26**, compatible with the P30.
+- Bundle (git-ignored): `tmp-grid-lab/gplay-187695/gplay-187695-sdk29.zip`,
+  SHA-256 `76add7f4e354a74827613bcde8abf599a50c26eb4d973475343cbe43bb846cbb`;
+  all splits are `versionCode=187695`.
+- The 26.20.0 clone **installs** on the P30 but **crashes in
+  `libpairipcore.so`** (SIGSEGV, mapped offset `0x140d000`) before login:
+  187695 is PairIP-protected too, so it does not unblock the P30 rootless
+  channel. Stock 194910 was left untouched and the clone was removed.
+- The manager override is lab-only (`requestedVersionCode`, default `0` keeps
+  the pack-aware behavior); the debug probe/clone activities exist only in
+  `morpheDebug`. Details: [gplay-187695.md](gplay-187695.md).
+
+### Track A — PairIP 194910 phase 2
+
+- Stock in-memory dump on the ARM64 A2 Lite: `libpairipcore.so` is
+  **byte-identical to disk** (no self-modification); `libsqliteJni.so` differs
+  in one 50,923-byte block (`0x48778..0x54f28`), exactly what
+  `pairip-decrypt/194910/` already contains. **The pack is correct; no pack v2.**
+- The clone crash is **not caused by Morphe B**: stock origin APK, stock
+  encrypted `libsqliteJni`, and a faked Play certificate all crash identically
+  at `libpairipcore.so+0x470f4` (fault `0x005f5e3333841dda`).
+- The remaining delta is the **LSPatch embed runtime**: the PairIP VM reads its
+  raw asset (`assets/8aIgK4uyDE1ZHC20`, `\0IAP\x02`) and dereferences a garbage
+  pointer before any Java PairIP check. No bypass is claimed.
+- `PairIpStaticDecrypt` now selects the pack by the host `versionCode`
+  (fail-soft on ambiguity), so a device carrying both 185656 and 194910 cannot
+  splice the wrong image.
+- The A2 Lite was restored to stock 26.16.1 + Alloy (scope and hook-summary
+  baseline intact); the `.plus` clone was reinstalled but needs a fresh login
+  (the Keystore session was lost on uninstall). Details:
+  [pairip/PHASE2_194910.md](pairip/PHASE2_194910.md).
+
+**Consequence for the two-client lab:** the P30 remains unavailable as a second
+physical client on both 194910 and 187695. The A2 Lite + patched emulator pair
+remains the working configuration. The next PairIP test is LSPatch **in-place**
+(keep the app DEX in the wrapper so `sourceDir` still has `classes*.dex`), then
+a package-name control; see the phase-2 report for the full next-step list.
