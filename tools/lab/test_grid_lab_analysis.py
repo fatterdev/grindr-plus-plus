@@ -20,6 +20,7 @@ from grid_lab_analysis import (  # noqa: E402
     build_snapshot,
     dedupe_observations,
     disambiguate_two_point,
+    evaluate_clean_holdout,
     evaluate_holdout,
     fit_two_point,
     haversine_m,
@@ -30,6 +31,7 @@ from grid_lab_analysis import (  # noqa: E402
     parse_jsonl,
     select_two_point_pair,
     summarize,
+    summarize_clean_holdout,
     summarize_holdout,
     triangulate,
 )
@@ -935,6 +937,170 @@ class MultiDeviceAssociationTest(unittest.TestCase):
         finally:
             Path(path).unlink(missing_ok=True)
         self.assertIsNone(session.clock_skew_ms)
+
+
+class CleanHoldoutTest(unittest.TestCase):
+    """The clean metric keeps pair, disambiguation and scoring independent."""
+
+    target = (45.0100, 9.0050)
+
+    def _window(
+        self,
+        window_id: str,
+        observers: list[tuple[str, float, float]],
+        *,
+        profile: str = "p1",
+        distance: float | None = None,
+    ) -> Snapshot:
+        items = [
+            observation(
+                profile,
+                lat,
+                lon,
+                distance
+                if distance is not None
+                else haversine_m(lat, lon, *self.target),
+                device_id=device_id,
+                window_id=window_id,
+                run_id=f"{window_id}-{device_id}",
+                ts=index,
+            )
+            for index, (device_id, lat, lon) in enumerate(observers)
+        ]
+        return snapshot(
+            items,
+            device_id=observers[0][0],
+            window_id=window_id,
+            run_id=window_id,
+        )
+
+    def _cases(self, windows: list[Snapshot], **overrides):
+        kwargs = {
+            "min_observations": 4,
+            "pair_window_prefixes": ("pair",),
+            "disambiguation_window_prefixes": ("disamb",),
+            "score_window_prefixes": ("holdout",),
+        }
+        kwargs.update(overrides)
+        return evaluate_clean_holdout(windows, **kwargs)
+
+    def test_off_baseline_third_chooses_side_and_scores_separately(self):
+        windows = [
+            self._window("pair-r1", [("a", 45.0, 9.0), ("b", 45.0, 9.01)]),
+            self._window("disamb-n", [("a", 45.02, 9.005)]),
+            self._window("holdout-s", [("b", 44.995, 9.0)]),
+        ]
+        cases = self._cases(windows)
+        self.assertEqual(1, len(cases))
+        case = cases[0]
+        self.assertEqual("heldout", case.disambiguation_method)
+        self.assertIsNotNone(case.chosen_error_m)
+        self.assertLess(case.chosen_error_m, 1.0)
+        self.assertNotEqual(case.disambiguation_run_id, case.scored_run_id)
+        self.assertNotIn(case.disambiguation_run_id, case.pair_run_ids)
+        self.assertNotIn(case.scored_run_id, case.pair_run_ids)
+        self.assertGreater(case.off_baseline_m, 1000.0)
+        summary = summarize_clean_holdout(cases)
+        self.assertEqual(1, summary["disambiguated"])
+        self.assertEqual(0, summary["ambiguous"])
+        self.assertEqual(1, summary["two_point_chosen"]["count"])
+
+    def test_collinear_third_stays_ambiguous(self):
+        windows = [
+            self._window("pair-r1", [("a", 45.0, 9.0), ("b", 45.0, 9.01)]),
+            self._window("disamb-c", [("a", 45.0, 9.005)]),
+            self._window("holdout-n", [("b", 45.02, 9.005)]),
+        ]
+        cases = self._cases(windows)
+        self.assertEqual(1, len(cases))
+        case = cases[0]
+        self.assertEqual("ambiguous", case.disambiguation_method)
+        self.assertIsNone(case.chosen_error_m)
+        self.assertLess(case.off_baseline_m, 1.0)
+        self.assertLess(case.oracle_error_m, 1.0)
+        summary = summarize_clean_holdout(cases)
+        self.assertEqual(0, summary["disambiguated"])
+        self.assertEqual(1, summary["ambiguous"])
+
+    def test_scoring_is_not_circular(self):
+        # The scored observation carries the distance to the *wrong* mirror.
+        # Using it as the disambiguator would pick that mirror and then score 0 m.
+        wrong_lat, wrong_lon = 44.99, 9.005
+        scored_lat, scored_lon = 45.03, 9.005
+        pair_observations = [
+            observation("p1", 45.0, 9.0, haversine_m(45.0, 9.0, *self.target)),
+            observation("p1", 45.0, 9.01, haversine_m(45.0, 9.01, *self.target)),
+        ]
+        fit = fit_two_point(*pair_observations)
+        assert fit is not None
+        scored_observation = observation(
+            "p1",
+            scored_lat,
+            scored_lon,
+            haversine_m(scored_lat, scored_lon, wrong_lat, wrong_lon),
+            run_id="holdout-n-b",
+            window_id="holdout-n",
+            device_id="b",
+        )
+        circular = disambiguate_two_point(
+            fit, held_out=[scored_observation], method="heldout"
+        )
+        self.assertIsNotNone(circular.chosen_index)
+        circular_candidate = fit.candidates[circular.chosen_index]  # type: ignore[index]
+        circular_error = abs(
+            haversine_m(
+                circular_candidate.lat,
+                circular_candidate.lon,
+                scored_observation.lat,
+                scored_observation.lon,
+            )
+            - float(scored_observation.distance_m)
+        )
+        self.assertLess(circular_error, 0.1)
+
+        windows = [
+            self._window("pair-r1", [("a", 45.0, 9.0), ("b", 45.0, 9.01)]),
+            self._window("disamb-n", [("a", 45.02, 9.005)]),
+            self._window(
+                "holdout-n",
+                [("b", scored_lat, scored_lon)],
+                distance=haversine_m(scored_lat, scored_lon, wrong_lat, wrong_lon),
+            ),
+        ]
+        cases = self._cases(windows)
+        self.assertEqual(1, len(cases))
+        case = cases[0]
+        self.assertEqual("heldout", case.disambiguation_method)
+        self.assertIsNotNone(case.chosen_error_m)
+        # The clean metric honestly reports the inconsistent scored distance
+        # instead of manufacturing a zero error.
+        self.assertGreater(case.chosen_error_m, 2000.0)
+        self.assertNotEqual(case.chosen_side, circular_candidate.side)
+        self.assertNotEqual(case.disambiguation_run_id, case.scored_run_id)
+
+    def test_missing_third_is_reported_not_faked(self):
+        windows = [
+            self._window("pair-r1", [("a", 45.0, 9.0), ("b", 45.0, 9.01)]),
+            self._window("holdout-1", [("a", 45.02, 9.0)]),
+            self._window("holdout-2", [("b", 45.0, 9.02)]),
+        ]
+        cases = self._cases(windows)
+        self.assertEqual(2, len(cases))
+        for case in cases:
+            self.assertEqual("no_third", case.disambiguation_method)
+            self.assertIsNone(case.chosen_error_m)
+            self.assertIsNone(case.disambiguation_run_id)
+        summary = summarize_clean_holdout(cases)
+        self.assertEqual(2, summary["no_third"])
+        self.assertEqual(0, summary["disambiguated"])
+
+    def test_no_cross_device_pair_is_skipped(self):
+        windows = [
+            self._window("pair-r1", [("a", 45.0, 9.0), ("a", 45.0, 9.01)]),
+            self._window("disamb-n", [("a", 45.02, 9.005)]),
+            self._window("holdout-s", [("a", 44.995, 9.0)]),
+        ]
+        self.assertEqual([], self._cases(windows))
 
 
 if __name__ == "__main__":

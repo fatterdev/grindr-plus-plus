@@ -42,12 +42,14 @@ from typing import Any, Iterable, Sequence
 
 from grid_lab_analysis import (
     DEFAULT_ASSOCIATION_WINDOW_MS,
+    CleanHoldoutCase,
     HoldoutCase,
     Observation,
     Snapshot,
     TwoPointResult,
     anonymize_profile,
     build_snapshot,
+    evaluate_clean_holdout,
     evaluate_holdout,
     haversine_m,
     label_map,
@@ -55,6 +57,7 @@ from grid_lab_analysis import (
     pair_observations,
     parse_distance_text,
     summarize,
+    summarize_clean_holdout,
     summarize_holdout,
     triangulate_snapshots,
     two_point_pairs,
@@ -711,6 +714,11 @@ def parse_pair_spec(value: str) -> list[PairWindow]:
     return windows
 
 
+def parse_window_prefixes(value: str | None) -> tuple[str, ...]:
+    """Split a comma-separated list of window-label prefixes."""
+    return tuple(part.strip() for part in str(value or "").split(",") if part.strip())
+
+
 def generate_pair_windows(args: argparse.Namespace) -> list[PairWindow]:
     if args.pairs:
         return parse_pair_spec(args.pairs)
@@ -1059,6 +1067,12 @@ def run_pair_sequence(args: argparse.Namespace) -> Path:
             disambiguation=args.disambiguation,
             bounds=args.bounds,
             prior=args.prior,
+            clean_pair_windows=parse_window_prefixes(args.pair_windows),
+            clean_disambiguation_windows=parse_window_prefixes(
+                args.disambiguation_windows
+            ),
+            clean_score_windows=parse_window_prefixes(args.score_windows),
+            clean_disambiguation=args.clean_disambiguation,
         )
     return out_dir
 
@@ -1370,6 +1384,68 @@ def _write_holdout(path: Path, rows: Sequence[dict[str, Any]]) -> None:
             writer.writerow({key: row.get(key) for key in header})
 
 
+def _clean_holdout_rows(
+    cases: Sequence[CleanHoldoutCase],
+    labels: dict[str, str],
+    anonymize: bool,
+) -> list[dict[str, Any]]:
+    rows = []
+    for case in cases:
+        rows.append(
+            {
+                "profile_key": anonymize_profile(case.profile_key)
+                if anonymize
+                else case.profile_key,
+                "profile_label": labels.get(case.profile_key, ""),
+                "pair_run_ids": "|".join(case.pair_run_ids),
+                "disambiguation_run_id": case.disambiguation_run_id or "",
+                "scored_run_id": case.scored_run_id,
+                "baseline_m": case.baseline_m,
+                "spread_m": case.spread_m,
+                "status": case.status,
+                "disambiguation": case.disambiguation_method,
+                "off_baseline_m": case.off_baseline_m,
+                "disambiguation_separation_m": case.disambiguation_separation_m,
+                "chosen_side": case.chosen_side,
+                "chosen_error_m": case.chosen_error_m,
+                "oracle_error_m": case.oracle_error_m,
+                "worst_error_m": case.worst_error_m,
+                "lm_error_m": case.lm_error_m,
+                "lm3_error_m": case.lm3_error_m,
+                "chosen_to_lm_m": case.chosen_to_lm_m,
+            }
+        )
+    return rows
+
+
+def _write_clean_holdout(path: Path, rows: Sequence[dict[str, Any]]) -> None:
+    header = [
+        "profile_key",
+        "profile_label",
+        "pair_run_ids",
+        "disambiguation_run_id",
+        "scored_run_id",
+        "baseline_m",
+        "spread_m",
+        "status",
+        "disambiguation",
+        "off_baseline_m",
+        "disambiguation_separation_m",
+        "chosen_side",
+        "chosen_error_m",
+        "oracle_error_m",
+        "worst_error_m",
+        "lm_error_m",
+        "lm3_error_m",
+        "chosen_to_lm_m",
+    ]
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=header)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: row.get(key) for key in header})
+
+
 def _write_report(
     path: Path,
     snapshots: Sequence[Snapshot],
@@ -1381,6 +1457,8 @@ def _write_report(
     holdout: dict[str, Any] | None = None,
     association: dict[str, Any] | None = None,
     mode: str = "single-device",
+    clean_holdout: dict[str, Any] | None = None,
+    clean_cases: Sequence[dict[str, Any]] = (),
 ) -> None:
     labels = label_map(snapshots)
     lines: list[str] = []
@@ -1614,6 +1692,88 @@ def _write_report(
             "held-out comparison. Collect more windows or more common profiles."
         )
     lines.append("")
+    if clean_holdout is not None:
+        lines.append("## Clean disambiguation hold-out (non-circular)")
+        lines.append("")
+        lines.append(
+            "The 2-point pair, the disambiguation observation and the scored "
+            "observation come from different windows/roles. The third observation "
+            "is used only to choose the mirror side; the scored observation is "
+            "never passed to the disambiguation step. `chosen` is therefore an "
+            "out-of-sample distance-prediction error, while `oracle`/`worst` bound "
+            "the cost of the mirror ambiguity."
+        )
+        lines.append("")
+        lines.append("| metric | value |")
+        lines.append("|---|---:|")
+        lines.append(f"| cases | {clean_holdout.get('cases', 0)} |")
+        lines.append(f"| profiles | {clean_holdout.get('profiles', 0)} |")
+        lines.append(f"| disambiguated | {clean_holdout.get('disambiguated', 0)} |")
+        lines.append(f"| still ambiguous | {clean_holdout.get('ambiguous', 0)} |")
+        lines.append(f"| no third observation | {clean_holdout.get('no_third', 0)} |")
+        lines.append(
+            f"| median off-baseline third observation | "
+            f"{_format_m(clean_holdout.get('off_baseline_median_m'))} |"
+        )
+        lines.append(
+            f"| median candidate separation at third | "
+            f"{_format_m(clean_holdout.get('separation_median_m'))} |"
+        )
+        lines.append(
+            f"| median pair spread | {_format_m(clean_holdout.get('spread_median_m'))} |"
+        )
+        lines.append(
+            f"| median baseline | {_format_m(clean_holdout.get('baseline_median_m'))} |"
+        )
+        lines.append("")
+        lines.append("| model | cases | RMSE | MAE | median |")
+        lines.append("|---|---:|---:|---:|---:|")
+        for key, label in (
+            ("two_point_chosen", "2-point, chosen by third observation"),
+            ("two_point_oracle", "2-point, oracle candidate"),
+            ("two_point_worst", "2-point, worst candidate"),
+            ("lm_remaining", "LM, pair + third observation"),
+            ("lm_three", "LM, three observations"),
+        ):
+            stats = clean_holdout.get(key, {})
+            lines.append(
+                f"| {label} | {stats.get('count', 0)} | "
+                f"{_format_m(stats.get('rmse_m'))} | {_format_m(stats.get('mae_m'))} | "
+                f"{_format_m(stats.get('median_m'))} |"
+            )
+        lines.append("")
+        lines.append(
+            f"Paired cases: {clean_holdout.get('paired_cases', 0)}; "
+            f"2-point wins {clean_holdout.get('paired_wins_two_point', 0)}, "
+            f"loses {clean_holdout.get('paired_losses_two_point', 0)}, "
+            f"ties {clean_holdout.get('paired_ties', 0)} "
+            f"(tie tolerance {clean_holdout.get('tie_tolerance_m', 1.0):g} m). "
+            f"Median chosen-to-LM position distance "
+            f"{_format_m(clean_holdout.get('chosen_to_lm_median_m'))}."
+        )
+        if clean_cases:
+            lines.append("")
+            lines.append(
+                "| profile | scored window | method | off-baseline | spread | chosen err | "
+                "oracle err | LM err |"
+            )
+            lines.append("|---|---|---|---|---|---|---|---|")
+            for row in list(clean_cases)[:30]:
+                lines.append(
+                    f"| {row.get('profile_label', '')} | {row.get('scored_run_id', '')} | "
+                    f"{row.get('disambiguation', '')} | "
+                    f"{_format_m(row.get('off_baseline_m'))} | "
+                    f"{_format_m(row.get('spread_m'))} | "
+                    f"{_format_m(row.get('chosen_error_m'))} | "
+                    f"{_format_m(row.get('oracle_error_m'))} | "
+                    f"{_format_m(row.get('lm_error_m'))} |"
+                )
+            if len(clean_cases) > 30:
+                lines.append("")
+                lines.append(
+                    f"Only the first 30 of {len(clean_cases)} clean cases are shown."
+                )
+    lines.append("")
     if association:
         lines.append("## Association")
         lines.append("")
@@ -1677,6 +1837,10 @@ def analyze_outputs(
     disambiguation: str = "auto",
     bounds: tuple[float, float, float, float] | None = None,
     prior: tuple[float, float] | None = None,
+    clean_pair_windows: Sequence[str] = (),
+    clean_disambiguation_windows: Sequence[str] = (),
+    clean_score_windows: Sequence[str] = (),
+    clean_disambiguation: str = "heldout",
 ) -> dict[str, Any]:
     raw_dir = out_dir / "raw"
     if not raw_dir.is_dir():
@@ -1764,6 +1928,33 @@ def analyze_outputs(
     _write_two_point(out_dir / "two_point.csv", two_point_rows)
     _write_holdout(out_dir / "holdout.csv", holdout_rows)
 
+    window_labels: dict[str, str] = {}
+    for window in manifest.get("windows", []):
+        window_id = window.get("windowId")
+        label = window.get("label")
+        if isinstance(window_id, str) and isinstance(label, str):
+            window_labels[window_id] = label
+
+    clean_summary: dict[str, Any] | None = None
+    clean_rows: list[dict[str, Any]] = []
+    if clean_pair_windows or clean_disambiguation_windows or clean_score_windows:
+        clean_cases = evaluate_clean_holdout(
+            snapshots,
+            disambiguation=clean_disambiguation,
+            max_time_delta_ms=max_time_delta_ms,
+            pair_window_prefixes=clean_pair_windows,
+            disambiguation_window_prefixes=clean_disambiguation_windows,
+            score_window_prefixes=clean_score_windows,
+            bounds=bounds,
+            prior=prior,
+            window_labels=window_labels,
+        )
+        clean_summary = summarize_clean_holdout(clean_cases)
+        clean_rows = _clean_holdout_rows(clean_cases, labels, anonymize)
+        _write_clean_holdout(out_dir / "clean_holdout.csv", clean_rows)
+    else:
+        clean_cases = []
+
     paired_profiles = {pair.profile_key for pair in pairs}
     all_profiles = {
         observation.profile_key
@@ -1817,6 +2008,23 @@ def analyze_outputs(
             "mae_m"
         ),
         "holdout_lm_mae_m": holdout_summary.get("lm_remaining", {}).get("mae_m"),
+        "clean_holdout_cases": clean_summary.get("cases", 0) if clean_summary else 0,
+        "clean_holdout_disambiguated": clean_summary.get("disambiguated", 0)
+        if clean_summary
+        else 0,
+        "clean_holdout_ambiguous": clean_summary.get("ambiguous", 0)
+        if clean_summary
+        else 0,
+        "clean_holdout_two_point_mae_m": (
+            clean_summary.get("two_point_chosen", {}).get("mae_m")
+            if clean_summary
+            else None
+        ),
+        "clean_holdout_lm_mae_m": (
+            clean_summary.get("lm_remaining", {}).get("mae_m")
+            if clean_summary
+            else None
+        ),
     }
     summary_json = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
@@ -1836,6 +2044,10 @@ def analyze_outputs(
             "summary": holdout_summary,
             "cases": holdout_rows,
         },
+        "clean_holdout": {
+            "summary": clean_summary,
+            "cases": clean_rows,
+        },
     }
     (out_dir / "summary.json").write_text(
         json.dumps(summary_json, indent=2, ensure_ascii=False) + "\n",
@@ -1852,16 +2064,21 @@ def analyze_outputs(
         holdout=holdout_summary,
         association=association,
         mode=mode,
+        clean_holdout=clean_summary,
+        clean_cases=clean_rows,
     )
     print(
         f"Analyzed {len(snapshots)} runs, {summary['unique_profiles']} unique profiles, "
-        f"{len(two_point_rows)} two-point pairs, {len(holdout_cases)} held-out cases"
+        f"{len(two_point_rows)} two-point pairs, {len(holdout_cases)} held-out cases, "
+        f"{len(clean_cases)} clean held-out cases"
     )
     print(f"  {out_dir / 'summary.json'}")
     print(f"  {out_dir / 'observations.csv'}")
     print(f"  {out_dir / 'triangulation.csv'}")
     print(f"  {out_dir / 'two_point.csv'}")
     print(f"  {out_dir / 'holdout.csv'}")
+    if clean_summary is not None:
+        print(f"  {out_dir / 'clean_holdout.csv'}")
     print(f"  {out_dir / 'report.md'}")
     return summary_json
 
@@ -2015,6 +2232,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     pair.add_argument("--bounds", type=parse_bounds, default=None)
     pair.add_argument("--prior", type=parse_center, default=None)
+    pair.add_argument(
+        "--pair-windows",
+        default="",
+        help="comma-separated window-label prefixes for the clean 2-point pair",
+    )
+    pair.add_argument(
+        "--disambiguation-windows",
+        default="",
+        help="window-label prefixes used only to choose the mirror side",
+    )
+    pair.add_argument(
+        "--score-windows",
+        default="",
+        help="window-label prefixes used only for the clean held-out score",
+    )
+    pair.add_argument(
+        "--clean-disambiguation",
+        choices=("heldout", "auto", "fuzzed", "bounds", "prior"),
+        default="heldout",
+    )
 
     analyze = subparsers.add_parser("analyze", help="analyze existing raw sessions")
     add_common(analyze, require_serial=False)
@@ -2032,6 +2269,26 @@ def build_parser() -> argparse.ArgumentParser:
     )
     analyze.add_argument("--bounds", type=parse_bounds, default=None)
     analyze.add_argument("--prior", type=parse_center, default=None)
+    analyze.add_argument(
+        "--pair-windows",
+        default="",
+        help="comma-separated window-label prefixes for the clean 2-point pair",
+    )
+    analyze.add_argument(
+        "--disambiguation-windows",
+        default="",
+        help="window-label prefixes used only to choose the mirror side",
+    )
+    analyze.add_argument(
+        "--score-windows",
+        default="",
+        help="window-label prefixes used only for the clean held-out score",
+    )
+    analyze.add_argument(
+        "--clean-disambiguation",
+        choices=("heldout", "auto", "fuzzed", "bounds", "prior"),
+        default="heldout",
+    )
 
     cleanup = subparsers.add_parser(
         "cleanup", help="remove lab marker and forced location"
@@ -2070,6 +2327,12 @@ def main(argv: Sequence[str] | None = None) -> int:
             disambiguation=args.disambiguation,
             bounds=args.bounds,
             prior=args.prior,
+            clean_pair_windows=parse_window_prefixes(args.pair_windows),
+            clean_disambiguation_windows=parse_window_prefixes(
+                args.disambiguation_windows
+            ),
+            clean_score_windows=parse_window_prefixes(args.score_windows),
+            clean_disambiguation=args.clean_disambiguation,
         )
         return 0
     if args.command == "cleanup":

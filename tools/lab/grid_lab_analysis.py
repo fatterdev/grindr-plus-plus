@@ -1021,6 +1021,34 @@ class HoldoutCase:
     lm3_error_m: float | None
 
 
+@dataclass
+class CleanHoldoutCase:
+    """One non-circular 2-point hold-out case.
+
+    The three roles are kept separate on purpose: the 2-point pair, the
+    disambiguation observation (used only to choose the mirror side) and the
+    scored observation (used only to measure the prediction error).
+    """
+
+    profile_key: str
+    pair_run_ids: list[str]
+    disambiguation_run_id: str | None
+    scored_run_id: str
+    baseline_m: float
+    spread_m: float
+    status: str
+    disambiguation_method: str
+    off_baseline_m: float | None
+    disambiguation_separation_m: float | None
+    chosen_side: int | None
+    chosen_error_m: float | None
+    oracle_error_m: float | None
+    worst_error_m: float | None
+    lm_error_m: float | None
+    lm3_error_m: float | None
+    chosen_to_lm_m: float | None
+
+
 def fit_two_point(obs_a: Observation, obs_b: Observation) -> TwoPointFit | None:
     """Fit a two-observer solution and return both mirror candidates.
 
@@ -1732,4 +1760,368 @@ def summarize_holdout(
         "tie_tolerance_m": tie_tolerance_m,
         "spread_median_m": _median([case.spread_m for case in cases]),
         "baseline_median_m": _median([case.baseline_m for case in cases]),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Non-circular ("clean") held-out metric
+#
+# The run-2 held-out pass could not separate the mirror candidates because all
+# observers were collinear. This metric keeps three roles strictly separate:
+#
+#   pair        two observers used for the two-circle solution;
+#   disambiguation  one extra observation used *only* to pick the mirror side;
+#   scored      one further observation used *only* to measure the error.
+#
+# The same observation is never allowed in two roles, so a perfect score cannot
+# be produced by scoring the very observation that chose the candidate.
+# ---------------------------------------------------------------------------
+
+
+def _perpendicular_distance_m(
+    point: tuple[float, float],
+    observer_a: tuple[float, float],
+    observer_b: tuple[float, float],
+) -> float | None:
+    """Signed-free distance of ``point`` from the A-B line, in metres."""
+    lat0 = (observer_a[0] + observer_b[0]) / 2.0
+    lon0 = (observer_a[1] + observer_b[1]) / 2.0
+    ax, ay = _to_local_m(*observer_a, lat0, lon0)
+    bx, by = _to_local_m(*observer_b, lat0, lon0)
+    px, py = _to_local_m(*point, lat0, lon0)
+    dx, dy = bx - ax, by - ay
+    baseline = math.hypot(dx, dy)
+    if baseline < MIN_BASELINE_M:
+        return None
+    return abs((px - ax) * dy - (py - ay) * dx) / baseline
+
+
+def _candidate_separation_m(fit: TwoPointFit, observation: Observation) -> float | None:
+    """How differently the two mirror candidates predict this observation.
+
+    Zero means the observation cannot separate the candidates (collinear or
+    equidistant); a large value means it is a strong disambiguator.
+    """
+    if len(fit.candidates) < 2 or observation.distance_m is None:
+        return None
+    predicted = [
+        haversine_m(candidate.lat, candidate.lon, observation.lat, observation.lon)
+        for candidate in fit.candidates
+    ]
+    return abs(predicted[0] - predicted[1])
+
+
+def _select_clean_pair(
+    observations: Sequence[Observation],
+) -> tuple[tuple[Observation, Observation], TwoPointFit] | None:
+    """Best cross-device pair inside a single window (longest usable baseline)."""
+    by_window: dict[str | None, list[Observation]] = {}
+    for observation in observations:
+        by_window.setdefault(observation.window_id, []).append(observation)
+    best: (
+        tuple[tuple[bool, float], tuple[Observation, Observation], TwoPointFit] | None
+    ) = None
+    for window_items in by_window.values():
+        pair = select_two_point_pair(window_items, prefer_cross_device=True)
+        if pair is None:
+            continue
+        if (
+            pair[0].device_id is not None
+            and pair[1].device_id is not None
+            and pair[0].device_id == pair[1].device_id
+        ):
+            continue
+        fit = fit_two_point(*pair)
+        if fit is None:
+            continue
+        key = (fit.status == "ok", fit.baseline_m)
+        if best is None or key > best[0]:
+            best = (key, pair, fit)
+    if best is None:
+        return None
+    return best[1], best[2]
+
+
+def evaluate_clean_holdout(
+    snapshots: Sequence[Snapshot],
+    *,
+    disambiguation: str = "heldout",
+    max_time_delta_ms: int = DEFAULT_ASSOCIATION_WINDOW_MS,
+    min_observations: int = 4,
+    pair_window_prefixes: Sequence[str] = (),
+    disambiguation_window_prefixes: Sequence[str] = (),
+    score_window_prefixes: Sequence[str] = (),
+    bounds: tuple[float, float, float, float] | None = None,
+    prior: tuple[float, float] | None = None,
+    window_labels: dict[str, str] | None = None,
+) -> list[CleanHoldoutCase]:
+    """Non-circular hold-out: pair, third observation, separate scored one.
+
+    Window-label prefixes restrict each role to the windows that were designed
+    for it (for example ``pair``/``disamb``/``holdout``). Prefixes match the
+    manifest window label or, as a fallback, the per-device snapshot label, so
+    ``"east"`` matches both ``east-r1`` and ``east-r1-A``.
+
+    For every profile the pair is chosen first (one window, cross-device,
+    longest usable baseline). Then every observation in the scoring role is
+    scored once, using the most discriminative *different* observation from the
+    disambiguation role. ``disambiguation="heldout"`` uses only the predicted
+    distance to that third observation; it is never the scored one.
+    """
+    observations = dedupe_observations(
+        [observation for snapshot in snapshots for observation in snapshot.observations]
+    )
+    labels = dict(window_labels or {})
+    if not labels:
+        for snapshot in snapshots:
+            if snapshot.window_id:
+                labels.setdefault(snapshot.window_id, snapshot.label)
+
+    def label_for(observation: Observation) -> str:
+        if observation.window_id and observation.window_id in labels:
+            return labels[observation.window_id]
+        return ""
+
+    def in_role(observation: Observation, prefixes: Sequence[str]) -> bool:
+        if not prefixes:
+            return True
+        label = label_for(observation)
+        return any(label.startswith(prefix) for prefix in prefixes)
+
+    by_profile: dict[str, list[Observation]] = {}
+    for observation in observations:
+        if observation.distance_m is not None and observation.distance_m >= 0.0:
+            by_profile.setdefault(observation.profile_key, []).append(observation)
+
+    cases: list[CleanHoldoutCase] = []
+    for profile_key, items in by_profile.items():
+        if len(items) < min_observations:
+            continue
+        pair_pool = [item for item in items if in_role(item, pair_window_prefixes)]
+        selected = _select_clean_pair(pair_pool)
+        if selected is None:
+            continue
+        pair, fit = selected
+        pair_ids = {id(pair[0]), id(pair[1])}
+        remaining = [item for item in items if id(item) not in pair_ids]
+        disambiguation_pool = [
+            item for item in remaining if in_role(item, disambiguation_window_prefixes)
+        ]
+        score_pool = [
+            item for item in remaining if in_role(item, score_window_prefixes)
+        ]
+        if not score_pool:
+            continue
+        for scored in score_pool:
+            disambiguation_observation = None
+            separation = None
+            for candidate in disambiguation_pool:
+                if candidate is scored:
+                    continue
+                value = _candidate_separation_m(fit, candidate)
+                if value is None:
+                    continue
+                if separation is None or value > separation:
+                    separation = value
+                    disambiguation_observation = candidate
+            if disambiguation_observation is None:
+                # No independent third observation: never fall back to the
+                # scored observation, which would make the metric circular.
+                remaining_disamb = [
+                    item for item in disambiguation_pool if item is not scored
+                ]
+                if remaining_disamb:
+                    disambiguation_observation = remaining_disamb[0]
+                else:
+                    decision = Disambiguation(
+                        None,
+                        "no_third",
+                        None,
+                        "no independent disambiguation observation",
+                    )
+                    cases.append(
+                        _clean_case(
+                            profile_key,
+                            pair,
+                            fit,
+                            None,
+                            scored,
+                            decision,
+                            None,
+                            None,
+                        )
+                    )
+                    continue
+            decision = disambiguate_two_point(
+                fit,
+                bounds=bounds,
+                prior=prior,
+                held_out=[disambiguation_observation],
+                method=disambiguation,
+            )
+            off_baseline = _perpendicular_distance_m(
+                (disambiguation_observation.lat, disambiguation_observation.lon),
+                fit.observer_a,
+                fit.observer_b,
+            )
+            cases.append(
+                _clean_case(
+                    profile_key,
+                    pair,
+                    fit,
+                    disambiguation_observation,
+                    scored,
+                    decision,
+                    off_baseline,
+                    separation,
+                )
+            )
+    cases.sort(key=lambda item: (item.profile_key, item.scored_run_id))
+    return cases
+
+
+def _clean_case(
+    profile_key: str,
+    pair: tuple[Observation, Observation],
+    fit: TwoPointFit,
+    disambiguation_observation: Observation | None,
+    scored: Observation,
+    decision: Disambiguation,
+    off_baseline_m: float | None,
+    separation_m: float | None,
+) -> CleanHoldoutCase:
+    scored_distance = (
+        float(scored.distance_m) if scored.distance_m is not None else None
+    )
+    errors = (
+        [
+            abs(
+                haversine_m(candidate.lat, candidate.lon, scored.lat, scored.lon)
+                - scored_distance
+            )
+            for candidate in fit.candidates
+        ]
+        if scored_distance is not None
+        else []
+    )
+    chosen_index = decision.chosen_index
+    chosen_error = (
+        errors[chosen_index]
+        if chosen_index is not None and 0 <= chosen_index < len(errors)
+        else None
+    )
+    chosen = (
+        fit.candidates[chosen_index]
+        if chosen_index is not None and 0 <= chosen_index < len(fit.candidates)
+        else None
+    )
+    remaining = [item for item in (pair[0], pair[1])]
+    if disambiguation_observation is not None:
+        remaining.append(disambiguation_observation)
+    lm_error = None
+    lm3_error = None
+    lm = None
+    if len(remaining) >= 3:
+        lm = triangulate(remaining)
+        if lm is not None and scored_distance is not None:
+            lm_error = abs(
+                haversine_m(lm.lat, lm.lon, scored.lat, scored.lon) - scored_distance
+            )
+        lm3 = triangulate(select_farthest_subset(remaining, 3))
+        if lm3 is not None and scored_distance is not None:
+            lm3_error = abs(
+                haversine_m(lm3.lat, lm3.lon, scored.lat, scored.lon) - scored_distance
+            )
+    chosen_to_lm = (
+        haversine_m(chosen.lat, chosen.lon, lm.lat, lm.lon)
+        if chosen is not None and lm is not None
+        else None
+    )
+    return CleanHoldoutCase(
+        profile_key=profile_key,
+        pair_run_ids=[pair[0].run_id, pair[1].run_id],
+        disambiguation_run_id=(
+            disambiguation_observation.run_id
+            if disambiguation_observation is not None
+            else None
+        ),
+        scored_run_id=scored.run_id,
+        baseline_m=fit.baseline_m,
+        spread_m=fit.spread_m,
+        status=fit.status,
+        disambiguation_method=decision.method,
+        off_baseline_m=off_baseline_m,
+        disambiguation_separation_m=separation_m,
+        chosen_side=chosen.side if chosen is not None else None,
+        chosen_error_m=chosen_error,
+        oracle_error_m=min(errors) if errors else None,
+        worst_error_m=max(errors) if errors else None,
+        lm_error_m=lm_error,
+        lm3_error_m=lm3_error,
+        chosen_to_lm_m=chosen_to_lm,
+    )
+
+
+def summarize_clean_holdout(
+    cases: Sequence[CleanHoldoutCase], tie_tolerance_m: float = 1.0
+) -> dict[str, Any]:
+    paired = [
+        case
+        for case in cases
+        if case.chosen_error_m is not None and case.lm_error_m is not None
+    ]
+    differences = [
+        float(case.lm_error_m) - float(case.chosen_error_m) for case in paired
+    ]
+    wins = sum(1 for value in differences if value > tie_tolerance_m)
+    losses = sum(1 for value in differences if value < -tie_tolerance_m)
+    ties = len(differences) - wins - losses
+    return {
+        "cases": len(cases),
+        "profiles": len({case.profile_key for case in cases}),
+        "disambiguated": sum(1 for case in cases if case.chosen_error_m is not None),
+        "ambiguous": sum(
+            1 for case in cases if case.disambiguation_method == "ambiguous"
+        ),
+        "no_third": sum(
+            1 for case in cases if case.disambiguation_method == "no_third"
+        ),
+        "status_counts": {
+            status: sum(1 for case in cases if case.status == status)
+            for status in sorted({case.status for case in cases})
+        },
+        "disambiguation_counts": {
+            method: sum(1 for case in cases if case.disambiguation_method == method)
+            for method in sorted({case.disambiguation_method for case in cases})
+        },
+        "off_baseline_median_m": _median(
+            [case.off_baseline_m for case in cases if case.off_baseline_m is not None]
+        ),
+        "separation_median_m": _median(
+            [
+                case.disambiguation_separation_m
+                for case in cases
+                if case.disambiguation_separation_m is not None
+            ]
+        ),
+        "two_point_chosen": _error_stats([case.chosen_error_m for case in cases]),
+        "two_point_oracle": _error_stats([case.oracle_error_m for case in cases]),
+        "two_point_worst": _error_stats([case.worst_error_m for case in cases]),
+        "lm_remaining": _error_stats([case.lm_error_m for case in cases]),
+        "lm_three": _error_stats([case.lm3_error_m for case in cases]),
+        "paired_cases": len(paired),
+        "paired_two_point": _error_stats([case.chosen_error_m for case in paired]),
+        "paired_lm": _error_stats([case.lm_error_m for case in paired]),
+        "paired_wins_two_point": wins,
+        "paired_losses_two_point": losses,
+        "paired_ties": ties,
+        "paired_mean_difference_lm_minus_two_point_m": (
+            sum(differences) / len(differences) if differences else None
+        ),
+        "tie_tolerance_m": tie_tolerance_m,
+        "spread_median_m": _median([case.spread_m for case in cases]),
+        "baseline_median_m": _median([case.baseline_m for case in cases]),
+        "chosen_to_lm_median_m": _median(
+            [case.chosen_to_lm_m for case in cases if case.chosen_to_lm_m is not None]
+        ),
     }
