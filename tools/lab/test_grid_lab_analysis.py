@@ -18,11 +18,19 @@ from grid_lab_analysis import (  # noqa: E402
     Snapshot,
     anonymize_profile,
     build_snapshot,
+    dedupe_observations,
+    disambiguate_two_point,
+    evaluate_holdout,
+    fit_two_point,
     haversine_m,
     label_map,
+    load_session,
+    pair_observations,
     parse_distance_text,
     parse_jsonl,
+    select_two_point_pair,
     summarize,
+    summarize_holdout,
     triangulate,
 )
 
@@ -477,6 +485,415 @@ class AnonymizationTest(unittest.TestCase):
         self.assertEqual("P01", labels["a"])
         self.assertEqual("P02", labels["b"])
         self.assertEqual("P03", labels["c"])
+
+
+def observation(
+    profile_key: str,
+    lat: float,
+    lon: float,
+    distance_m: float | None,
+    *,
+    device_id: str | None = None,
+    window_id: str | None = None,
+    ts: int = 0,
+    fuzzed_lat: float | None = None,
+    fuzzed_lon: float | None = None,
+    run_id: str = "run-1",
+) -> Observation:
+    return Observation(
+        run_id=run_id,
+        lat=lat,
+        lon=lon,
+        rank=0,
+        profile_key=profile_key,
+        profile_id=profile_key,
+        display_name=profile_key,
+        distance_m=distance_m,
+        distance_text=None,
+        cell_row=0,
+        cell_col=0,
+        in_first_n=True,
+        in_viewport=True,
+        first_seen_ts=ts,
+        first_seen_seq=0,
+        fuzzed_lat=fuzzed_lat,
+        fuzzed_lon=fuzzed_lon,
+        device_id=device_id,
+        window_id=window_id,
+        ts_normalized=ts,
+    )
+
+
+def snapshot(
+    observations: list[Observation],
+    *,
+    device_id: str | None = None,
+    window_id: str | None = None,
+    run_id: str = "run-1",
+) -> Snapshot:
+    return Snapshot(
+        run_id=run_id,
+        lat=observations[0].lat if observations else 0.0,
+        lon=observations[0].lon if observations else 0.0,
+        label=run_id,
+        observations=observations,
+        first_n=24,
+        columns=3,
+        rows=3,
+        event_count=len(observations),
+        distance_monotonic_fraction=1.0,
+        first_n_max_distance_m=None,
+        all_min_distance_m=None,
+        all_max_distance_m=None,
+        device_id=device_id,
+        window_id=window_id,
+    )
+
+
+class TwoPointTest(unittest.TestCase):
+    def test_exact_synthetic_returns_both_mirror_solutions(self):
+        target_lat, target_lon = 45.4700, 9.1950
+        a = (45.4642, 9.1900)
+        b = (45.4642, 9.2000)
+        fit = fit_two_point(
+            observation("p1", *a, haversine_m(*a, target_lat, target_lon)),
+            observation("p1", *b, haversine_m(*b, target_lat, target_lon)),
+        )
+        self.assertIsNotNone(fit)
+        assert fit is not None
+        self.assertEqual("ok", fit.status)
+        self.assertEqual(2, len(fit.candidates))
+        self.assertGreater(fit.spread_m, 0.0)
+        closest = min(
+            fit.candidates,
+            key=lambda item: haversine_m(item.lat, item.lon, target_lat, target_lon),
+        )
+        self.assertLess(
+            haversine_m(closest.lat, closest.lon, target_lat, target_lon), 2.0
+        )
+        self.assertLess(fit.residual_rms_m or 0.0, 1.0)
+
+    def test_fuzzed_point_disambiguates_mirror(self):
+        target_lat, target_lon = 45.0100, 9.0050
+        a = (45.0000, 9.0000)
+        b = (45.0000, 9.0100)
+        fit = fit_two_point(
+            observation("p1", *a, haversine_m(*a, target_lat, target_lon)),
+            observation("p1", *b, haversine_m(*b, target_lat, target_lon)),
+        )
+        self.assertIsNotNone(fit)
+        assert fit is not None
+        self.assertEqual(2, len(fit.candidates))
+        decision = disambiguate_two_point(
+            fit, fuzzed_point=(target_lat, target_lon), method="fuzzed"
+        )
+        self.assertEqual("fuzzed", decision.method)
+        self.assertIsNotNone(decision.chosen_index)
+        chosen = fit.candidates[decision.chosen_index]  # type: ignore[index]
+        self.assertLess(
+            haversine_m(chosen.lat, chosen.lon, target_lat, target_lon), 2.0
+        )
+
+    def test_bounds_disambiguation(self):
+        target_lat, target_lon = 45.0100, 9.0050
+        a = (45.0000, 9.0000)
+        b = (45.0000, 9.0100)
+        fit = fit_two_point(
+            observation("p1", *a, haversine_m(*a, target_lat, target_lon)),
+            observation("p1", *b, haversine_m(*b, target_lat, target_lon)),
+        )
+        assert fit is not None
+        decision = disambiguate_two_point(
+            fit,
+            bounds=(45.005, 9.0, 45.02, 9.01),
+            method="bounds",
+        )
+        self.assertEqual("bounds", decision.method)
+        chosen = fit.candidates[decision.chosen_index]  # type: ignore[index]
+        self.assertGreater(chosen.lat, 45.005)
+
+    def test_degenerate_baseline(self):
+        fit = fit_two_point(
+            observation("p1", 45.0, 9.0, 100.0),
+            observation("p1", 45.0, 9.0, 120.0),
+        )
+        self.assertIsNotNone(fit)
+        assert fit is not None
+        self.assertEqual("degenerate", fit.status)
+        self.assertEqual([], fit.candidates)
+
+    def test_disjoint_circles_have_no_intersection(self):
+        a = (45.0000, 9.0000)
+        b = (45.0000, 9.0100)
+        fit = fit_two_point(
+            observation("p1", *a, 100.0),
+            observation("p1", *b, 100.0),
+        )
+        self.assertIsNotNone(fit)
+        assert fit is not None
+        self.assertEqual("no_intersection", fit.status)
+        self.assertEqual([], fit.candidates)
+        self.assertIsNotNone(fit.gap_m)
+        self.assertGreater(fit.gap_m or 0.0, 500.0)
+
+    def test_tangent_single_solution(self):
+        a = (45.0000, 9.0000)
+        b = (45.0000, 9.0100)
+        baseline = haversine_m(*a, *b)
+        fit = fit_two_point(
+            observation("p1", *a, baseline / 2.0),
+            observation("p1", *b, baseline / 2.0),
+        )
+        self.assertIsNotNone(fit)
+        assert fit is not None
+        self.assertEqual("tangent", fit.status)
+        self.assertEqual(1, len(fit.candidates))
+        self.assertEqual(0.0, fit.spread_m)
+
+    def test_noise_tolerance(self):
+        target_lat, target_lon = 45.4700, 9.1950
+        a = (45.4642, 9.1900)
+        b = (45.4642, 9.2000)
+        fit = fit_two_point(
+            observation(
+                "p1",
+                *a,
+                haversine_m(*a, target_lat, target_lon) + 20.0,
+                fuzzed_lat=target_lat,
+                fuzzed_lon=target_lon,
+            ),
+            observation(
+                "p1",
+                *b,
+                haversine_m(*b, target_lat, target_lon) - 20.0,
+                fuzzed_lat=target_lat,
+                fuzzed_lon=target_lon,
+            ),
+        )
+        self.assertIsNotNone(fit)
+        assert fit is not None
+        decision = disambiguate_two_point(
+            fit, fuzzed_point=(target_lat, target_lon), method="fuzzed"
+        )
+        chosen = fit.candidates[decision.chosen_index]  # type: ignore[index]
+        self.assertLess(
+            haversine_m(chosen.lat, chosen.lon, target_lat, target_lon), 50.0
+        )
+
+    def test_holdout_prediction_and_lm_comparison(self):
+        target_lat, target_lon = 45.4700, 9.1950
+        observers = [
+            (45.4642, 9.1900),
+            (45.4642, 9.2000),
+            (45.4742, 9.1950),
+            (45.4680, 9.1880),
+        ]
+        items = [
+            observation(
+                "p1",
+                lat,
+                lon,
+                haversine_m(lat, lon, target_lat, target_lon),
+                fuzzed_lat=target_lat,
+                fuzzed_lon=target_lon,
+                run_id=f"run-{index}",
+            )
+            for index, (lat, lon) in enumerate(observers)
+        ]
+        cases = evaluate_holdout([snapshot(items)], disambiguation="fuzzed")
+        self.assertGreaterEqual(len(cases), 4)
+        summary = summarize_holdout(cases)
+        self.assertGreater(summary["two_point_chosen"]["count"], 0)
+        self.assertLess(summary["two_point_chosen"]["mae_m"], 20.0)
+        self.assertGreater(summary["lm_remaining"]["count"], 0)
+        self.assertLess(summary["lm_remaining"]["mae_m"], 20.0)
+        self.assertGreater(summary["paired_cases"], 0)
+
+    def test_holdout_bounds_disambiguation_without_fuzzed_point(self):
+        target_lat, target_lon = 45.4700, 9.1950
+        observers = [
+            (45.4642, 9.1900),
+            (45.4642, 9.2000),
+            (45.4742, 9.1950),
+            (45.4680, 9.1880),
+        ]
+        items = [
+            observation(
+                "p1",
+                lat,
+                lon,
+                haversine_m(lat, lon, target_lat, target_lon),
+                run_id=f"run-{index}",
+            )
+            for index, (lat, lon) in enumerate(observers)
+        ]
+        cases = evaluate_holdout(
+            [snapshot(items)],
+            disambiguation="auto",
+            bounds=(45.465, 9.18, 45.48, 9.21),
+        )
+        self.assertGreaterEqual(len(cases), 4)
+        self.assertIn("bounds", {case.disambiguation_method for case in cases})
+        chosen = [case for case in cases if case.chosen_error_m is not None]
+        self.assertTrue(chosen)
+        self.assertLess(max(case.chosen_error_m for case in chosen), 1.0)
+        summary = summarize_holdout(cases)
+        self.assertGreater(summary["two_point_chosen"]["count"], 0)
+        self.assertLess(summary["two_point_chosen"]["mae_m"], 1.0)
+
+    def test_select_pair_prefers_cross_device_same_window(self):
+        items = [
+            observation("p1", 45.0, 9.0, 100.0, device_id="a", window_id="w1"),
+            observation("p1", 45.0, 9.01, 120.0, device_id="b", window_id="w1"),
+            observation("p1", 45.0, 9.02, 140.0, device_id="a", window_id="w2"),
+        ]
+        pair = select_two_point_pair(items)
+        self.assertIsNotNone(pair)
+        assert pair is not None
+        self.assertEqual({"a", "b"}, {pair[0].device_id, pair[1].device_id})
+        self.assertEqual("w1", pair[0].window_id)
+
+
+class MultiDeviceAssociationTest(unittest.TestCase):
+    def test_pair_observations_across_devices(self):
+        left = snapshot(
+            [
+                observation(
+                    "p1", 45.0, 9.0, 500.0, device_id="a", window_id="w1", ts=1000
+                ),
+                observation(
+                    "p2", 45.0, 9.0, 600.0, device_id="a", window_id="w1", ts=1000
+                ),
+            ],
+            device_id="a",
+            window_id="w1",
+        )
+        right = snapshot(
+            [
+                observation(
+                    "p1", 45.0, 9.01, 700.0, device_id="b", window_id="w1", ts=1200
+                )
+            ],
+            device_id="b",
+            window_id="w1",
+        )
+        pairs = pair_observations([left, right])
+        self.assertEqual(["p1"], [pair.profile_key for pair in pairs])
+        self.assertEqual("w1", pairs[0].window_id)
+        self.assertGreater(pairs[0].baseline_m, 700.0)
+
+    def test_duplicate_observations_collapse_to_median(self):
+        items = [
+            observation("p1", 45.0, 9.0, 100.0, device_id="a", window_id="w1"),
+            observation("p1", 45.0, 9.0, 120.0, device_id="a", window_id="w1"),
+            observation("p1", 45.0, 9.0, 140.0, device_id="a", window_id="w1"),
+        ]
+        deduped = dedupe_observations(items)
+        self.assertEqual(1, len(deduped))
+        self.assertEqual(120.0, deduped[0].distance_m)
+
+    def test_pair_observations_respects_time_window_without_window_id(self):
+        left = snapshot(
+            [observation("p1", 45.0, 9.0, 500.0, device_id="a", ts=1_000_000)]
+        )
+        near = snapshot(
+            [observation("p1", 45.0, 9.01, 700.0, device_id="b", ts=1_010_000)]
+        )
+        far = snapshot(
+            [observation("p1", 45.0, 9.01, 700.0, device_id="b", ts=2_000_000)]
+        )
+        self.assertEqual(
+            1, len(pair_observations([left, near], max_time_delta_ms=30_000))
+        )
+        self.assertEqual(
+            0, len(pair_observations([left, far], max_time_delta_ms=30_000))
+        )
+
+    def test_clock_skew_is_normalized_in_snapshot(self):
+        session = Session(
+            run_id="r",
+            lat=45.0,
+            lon=9.0,
+            events=[
+                Event(
+                    type="cascade_grid_item",
+                    run_id="r",
+                    seq=1,
+                    ts=1_000_000,
+                    ui_id=111,
+                    key="profile:111",
+                    name="Alpha",
+                    bottom_text="500 m",
+                )
+            ],
+            device_id="a",
+            window_id="w1",
+            clock_skew_ms=5_000,
+        )
+        built = build_snapshot(session, first_n=24, columns=3, rows=3)
+        self.assertIsNotNone(built)
+        assert built is not None
+        self.assertEqual(995_000, built.observations[0].ts_normalized)
+        self.assertEqual("a", built.observations[0].device_id)
+        self.assertEqual("w1", built.observations[0].window_id)
+
+    def test_new_header_fields_are_parsed(self):
+        import tempfile
+
+        lines = [
+            json.dumps(
+                {
+                    "type": "session",
+                    "runId": "run-1",
+                    "lat": 1.0,
+                    "lon": 2.0,
+                    "ts": 1_000_000,
+                    "hostStartedAtMs": 900_000,
+                    "deviceId": "a",
+                    "windowId": "w1",
+                }
+            ),
+            event_line(seq=1),
+        ]
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".jsonl", delete=False, encoding="utf-8"
+        ) as handle:
+            handle.write("\n".join(lines) + "\n")
+            path = handle.name
+        try:
+            session = load_session(path)
+        finally:
+            Path(path).unlink(missing_ok=True)
+        self.assertEqual("a", session.device_id)
+        self.assertEqual("w1", session.window_id)
+        self.assertEqual(100_000, session.clock_skew_ms)
+
+    def test_zero_host_start_does_not_create_bogus_skew(self):
+        import tempfile
+
+        lines = [
+            json.dumps(
+                {
+                    "type": "session",
+                    "runId": "run-1",
+                    "lat": 1.0,
+                    "lon": 2.0,
+                    "ts": 1_000_000,
+                    "hostStartedAtMs": 0,
+                }
+            ),
+            event_line(seq=1),
+        ]
+        with tempfile.NamedTemporaryFile(
+            "w", suffix=".jsonl", delete=False, encoding="utf-8"
+        ) as handle:
+            handle.write("\n".join(lines) + "\n")
+            path = handle.name
+        try:
+            session = load_session(path)
+        finally:
+            Path(path).unlink(missing_ok=True)
+        self.assertIsNone(session.clock_skew_ms)
 
 
 if __name__ == "__main__":

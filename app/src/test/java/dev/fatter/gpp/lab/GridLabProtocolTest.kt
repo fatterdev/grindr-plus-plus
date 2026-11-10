@@ -21,6 +21,9 @@ class GridLabProtocolTest {
             firstN = 24,
             columns = 3,
             rows = 3,
+            deviceId = "a",
+            windowId = "window-1",
+            hostStartedAtMs = 1_700_000_000_000,
         )
 
         val parsed = GridLabRequest.fromJson(request.toJson().toString())
@@ -41,6 +44,9 @@ class GridLabProtocolTest {
         assertEquals(24, parsed.firstN)
         assertEquals(3, parsed.columns)
         assertEquals(3, parsed.rows)
+        assertEquals("", parsed.deviceId)
+        assertEquals("", parsed.windowId)
+        assertEquals(0L, parsed.hostStartedAtMs)
     }
 
     @Test
@@ -82,6 +88,8 @@ class GridLabProtocolTest {
             contentType = "profile-item",
             isOnline = true,
             isVisiting = false,
+            deviceId = "a",
+            windowId = "window-1",
         )
 
         val parsed = GridLabEvent.fromJson(event.toJson().toString())
@@ -103,6 +111,21 @@ class GridLabProtocolTest {
         assertTrue(json.has("profileId"))
         assertFalse(json.has("distance"))
         assertFalse(json.has("activity"))
+        assertFalse(json.has("deviceId"))
+        assertFalse(json.has("windowId"))
+    }
+
+    @Test
+    fun eventParsesLegacyLineWithoutDeviceFields() {
+        val parsed = GridLabEvent.fromJson(
+            """{"type":"cascade_grid_item","runId":"run-1","seq":1,"ts":2,"uiId":42}"""
+        )
+
+        assertNotNull(parsed)
+        assertEquals("run-1", parsed!!.runId)
+        assertEquals(42L, parsed.uiId)
+        assertNull(parsed.deviceId)
+        assertNull(parsed.windowId)
     }
 
     @Test

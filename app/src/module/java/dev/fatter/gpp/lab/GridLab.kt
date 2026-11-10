@@ -65,6 +65,12 @@ object GridLab {
     @Volatile
     private var runId: String = ""
 
+    @Volatile
+    private var deviceId: String = ""
+
+    @Volatile
+    private var windowId: String = ""
+
     private val unhooks = mutableListOf<Unhook>()
 
     /** Call once from [GrindrPlus.initializeCore] after the module classloader exists. */
@@ -77,6 +83,8 @@ object GridLab {
             File(dir, REQUEST).takeIf { it.isFile }?.readText()?.let(GridLabRequest::fromJson)
         }.getOrNull()
         runId = request?.runId ?: "adhoc-${System.currentTimeMillis()}"
+        deviceId = request?.deviceId.orEmpty()
+        windowId = request?.windowId.orEmpty()
         val output = File(dir, "session-$runId.jsonl")
 
         runCatching {
@@ -92,6 +100,9 @@ object GridLab {
                     put("lat", request?.lat)
                     put("lon", request?.lon)
                     put("label", request?.label)
+                    put("deviceId", deviceId)
+                    put("windowId", windowId)
+                    put("hostStartedAtMs", request?.hostStartedAtMs)
                 }.toString()
             )
         }.onFailure {
@@ -292,6 +303,8 @@ object GridLab {
             ts = System.currentTimeMillis(),
             activity = GrindrPlus.currentActivity?.javaClass?.name,
             forced = Config.get("forced_coordinates", "") as? String,
+            deviceId = deviceId.ifEmpty { null },
+            windowId = windowId.ifEmpty { null },
         )
         writeLine(event.toJson().toString())
     }

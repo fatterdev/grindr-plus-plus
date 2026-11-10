@@ -169,6 +169,13 @@ class Session:
     label: str = ""
     events: list[Event] = field(default_factory=list)
     header: dict[str, Any] = field(default_factory=dict)
+    device_id: str | None = None
+    window_id: str | None = None
+    # device clock minus host clock, in milliseconds. Positive means the device
+    # clock is ahead. Used only to align timestamps for association; the
+    # orchestrator prefers explicit window IDs.
+    clock_skew_ms: int | None = None
+    host_started_at_ms: int | None = None
 
 
 @dataclass
@@ -192,6 +199,10 @@ class Observation:
     is_roaming: bool | None = None
     fuzzed_lat: float | None = None
     fuzzed_lon: float | None = None
+    device_id: str | None = None
+    window_id: str | None = None
+    # first_seen_ts converted to host time when a skew estimate is available.
+    ts_normalized: int | None = None
 
 
 @dataclass
@@ -213,6 +224,8 @@ class Snapshot:
     first_n_unknown_count: int = 0
     known_distance_count: int = 0
     unknown_distance_count: int = 0
+    device_id: str | None = None
+    window_id: str | None = None
 
 
 @dataclass
@@ -261,6 +274,12 @@ def load_session(path: str) -> Session:
         or _as_str(events[0].run_id if events else None)
         or "unknown"
     )
+    clock_skew = _as_int(header.get("clockSkewMs"))
+    if clock_skew is None:
+        header_ts = _as_int(header.get("ts"))
+        host_started = _as_int(header.get("hostStartedAtMs"))
+        if header_ts is not None and host_started is not None and host_started > 0:
+            clock_skew = header_ts - host_started
     return Session(
         run_id=run_id,
         lat=_as_float(header.get("lat")),
@@ -268,6 +287,10 @@ def load_session(path: str) -> Session:
         label=_as_str(header.get("label")) or "",
         events=events,
         header=header,
+        device_id=_as_str(header.get("deviceId")),
+        window_id=_as_str(header.get("windowId")),
+        clock_skew_ms=clock_skew,
+        host_started_at_ms=_as_int(header.get("hostStartedAtMs")),
     )
 
 
@@ -546,6 +569,9 @@ def build_snapshot(
                 is_roaming=candidate["is_roaming"],
                 fuzzed_lat=candidate.get("fuzzed_lat"),
                 fuzzed_lon=candidate.get("fuzzed_lon"),
+                device_id=session.device_id,
+                window_id=session.window_id,
+                ts_normalized=candidate["first_seen_ts"] - (session.clock_skew_ms or 0),
             )
         )
 
@@ -586,6 +612,8 @@ def build_snapshot(
         ),
         known_distance_count=len(distances),
         unknown_distance_count=max(0, len(observations) - len(distances)),
+        device_id=session.device_id,
+        window_id=session.window_id,
     )
 
 
@@ -901,3 +929,807 @@ def label_map(snapshots: Sequence[Snapshot]) -> dict[str, str]:
             if observation.profile_key not in labels:
                 labels[observation.profile_key] = f"P{len(labels) + 1:02d}"
     return labels
+
+
+# ---------------------------------------------------------------------------
+# Two-point trilateration
+#
+# Two observers A/B with distances dA/dB define two mirror candidates across
+# the A-B baseline. The maths is done in a local ENU plane (same approximation
+# as the existing LM solver), so it is valid for the short baselines used by
+# this lab (hundreds of metres to a few kilometres).
+# ---------------------------------------------------------------------------
+
+MIN_BASELINE_M = 1e-3
+TWO_POINT_TANGENT_M = 1e-3
+DEFAULT_ASSOCIATION_WINDOW_MS = 180_000
+
+
+@dataclass
+class TwoPointCandidate:
+    lat: float
+    lon: float
+    side: int
+    offset_m: float
+
+
+@dataclass
+class TwoPointFit:
+    profile_key: str
+    observer_a: tuple[float, float]
+    observer_b: tuple[float, float]
+    distance_a_m: float
+    distance_b_m: float
+    baseline_m: float
+    along_m: float
+    offset_m: float
+    status: str
+    candidates: list[TwoPointCandidate] = field(default_factory=list)
+    residual_rms_m: float | None = None
+    max_residual_m: float | None = None
+    gap_m: float | None = None
+
+    @property
+    def spread_m(self) -> float:
+        """Distance between the two mirror solutions (0 for tangent/degenerate)."""
+        if len(self.candidates) < 2:
+            return 0.0
+        return 2.0 * self.offset_m
+
+
+@dataclass
+class Disambiguation:
+    chosen_index: int | None
+    method: str
+    scores: list[float] | None = None
+    notes: str = ""
+
+
+@dataclass
+class TwoPointResult:
+    profile_key: str
+    fit: TwoPointFit
+    disambiguation: Disambiguation
+    chosen: TwoPointCandidate | None
+    observer_a: Observation
+    observer_b: Observation
+
+
+@dataclass
+class ProfilePair:
+    profile_key: str
+    window_id: str | None
+    left: Observation
+    right: Observation
+    time_delta_ms: int | None
+    baseline_m: float
+
+
+@dataclass
+class HoldoutCase:
+    profile_key: str
+    held_out_run_id: str
+    fit_run_ids: list[str]
+    baseline_m: float
+    spread_m: float
+    status: str
+    disambiguation_method: str
+    chosen_error_m: float | None
+    oracle_error_m: float | None
+    worst_error_m: float | None
+    lm_error_m: float | None
+    lm3_error_m: float | None
+
+
+def fit_two_point(obs_a: Observation, obs_b: Observation) -> TwoPointFit | None:
+    """Fit a two-observer solution and return both mirror candidates.
+
+    Returns ``None`` only when the inputs cannot be used at all (missing or
+    negative distance). Geometric degeneracy is reported through
+    ``TwoPointFit.status``: ``degenerate`` (same observer), ``no_intersection``
+    (the two distance circles do not meet) or ``tangent`` (one solution).
+    """
+    if obs_a.distance_m is None or obs_b.distance_m is None:
+        return None
+    distance_a = float(obs_a.distance_m)
+    distance_b = float(obs_b.distance_m)
+    if distance_a < 0.0 or distance_b < 0.0:
+        return None
+
+    lat0 = (obs_a.lat + obs_b.lat) / 2.0
+    lon0 = (obs_a.lon + obs_b.lon) / 2.0
+    ax, ay = _to_local_m(obs_a.lat, obs_a.lon, lat0, lon0)
+    bx, by = _to_local_m(obs_b.lat, obs_b.lon, lat0, lon0)
+    dx, dy = bx - ax, by - ay
+    baseline = math.hypot(dx, dy)
+    if baseline < MIN_BASELINE_M:
+        return TwoPointFit(
+            profile_key=obs_a.profile_key,
+            observer_a=(obs_a.lat, obs_a.lon),
+            observer_b=(obs_b.lat, obs_b.lon),
+            distance_a_m=distance_a,
+            distance_b_m=distance_b,
+            baseline_m=baseline,
+            along_m=0.0,
+            offset_m=0.0,
+            status="degenerate",
+        )
+
+    ex, ey = dx / baseline, dy / baseline
+    along = (
+        distance_a * distance_a - distance_b * distance_b + baseline * baseline
+    ) / (2.0 * baseline)
+    height_sq = distance_a * distance_a - along * along
+    tolerance = max(1e-6, 1e-9 * max(distance_a * distance_a, baseline * baseline))
+    if height_sq < -tolerance:
+        # Closest approach between the two distance circles: either they are
+        # too far apart, or one contains the other.
+        gap = max(
+            0.0,
+            baseline - distance_a - distance_b,
+            abs(distance_a - distance_b) - baseline,
+        )
+        return TwoPointFit(
+            profile_key=obs_a.profile_key,
+            observer_a=(obs_a.lat, obs_a.lon),
+            observer_b=(obs_b.lat, obs_b.lon),
+            distance_a_m=distance_a,
+            distance_b_m=distance_b,
+            baseline_m=baseline,
+            along_m=along,
+            offset_m=0.0,
+            status="no_intersection",
+            gap_m=gap,
+        )
+
+    height = math.sqrt(max(0.0, height_sq))
+    foot_x = ax + along * ex
+    foot_y = ay + along * ey
+    normal_x, normal_y = -ey, ex
+    if height <= TWO_POINT_TANGENT_M:
+        candidates = [
+            TwoPointCandidate(
+                lat=_to_lat_lon(foot_x, foot_y, lat0, lon0)[0],
+                lon=_to_lat_lon(foot_x, foot_y, lat0, lon0)[1],
+                side=0,
+                offset_m=0.0,
+            )
+        ]
+        status = "tangent"
+    else:
+        candidates = []
+        for side in (1, -1):
+            cx = foot_x + side * height * normal_x
+            cy = foot_y + side * height * normal_y
+            lat, lon = _to_lat_lon(cx, cy, lat0, lon0)
+            candidates.append(
+                TwoPointCandidate(
+                    lat=lat,
+                    lon=lon,
+                    side=side,
+                    offset_m=height,
+                )
+            )
+        status = "ok"
+
+    residuals = [
+        haversine_m(candidate.lat, candidate.lon, obs_a.lat, obs_a.lon) - distance_a
+        for candidate in candidates
+    ] + [
+        haversine_m(candidate.lat, candidate.lon, obs_b.lat, obs_b.lon) - distance_b
+        for candidate in candidates
+    ]
+    rms = math.sqrt(sum(value * value for value in residuals) / len(residuals))
+    max_residual = max(abs(value) for value in residuals)
+    return TwoPointFit(
+        profile_key=obs_a.profile_key,
+        observer_a=(obs_a.lat, obs_a.lon),
+        observer_b=(obs_b.lat, obs_b.lon),
+        distance_a_m=distance_a,
+        distance_b_m=distance_b,
+        baseline_m=baseline,
+        along_m=along,
+        offset_m=height,
+        status=status,
+        candidates=candidates,
+        residual_rms_m=rms,
+        max_residual_m=max_residual,
+    )
+
+
+def _candidate_scores(
+    fit: TwoPointFit,
+    criterion: str,
+    fuzzed_point: tuple[float, float] | None,
+    prior: tuple[float, float] | None,
+    held_out: Sequence[Observation] | None,
+) -> list[float] | None:
+    if criterion == "fuzzed":
+        if fuzzed_point is None:
+            return None
+        return [
+            haversine_m(candidate.lat, candidate.lon, *fuzzed_point)
+            for candidate in fit.candidates
+        ]
+    if criterion == "prior":
+        if prior is None:
+            return None
+        return [
+            haversine_m(candidate.lat, candidate.lon, *prior)
+            for candidate in fit.candidates
+        ]
+    if criterion == "heldout":
+        if not held_out:
+            return None
+        scores = []
+        for candidate in fit.candidates:
+            total = 0.0
+            used = 0
+            for observation in held_out:
+                if observation.distance_m is None:
+                    continue
+                predicted = haversine_m(
+                    candidate.lat, candidate.lon, observation.lat, observation.lon
+                )
+                total += abs(predicted - observation.distance_m)
+                used += 1
+            scores.append(total / used if used else float("inf"))
+        return scores
+    return None
+
+
+def disambiguate_two_point(
+    fit: TwoPointFit,
+    fuzzed_point: tuple[float, float] | None = None,
+    bounds: tuple[float, float, float, float] | None = None,
+    prior: tuple[float, float] | None = None,
+    held_out: Sequence[Observation] | None = None,
+    method: str = "auto",
+    min_separation_m: float = 1.0,
+) -> Disambiguation:
+    """Pick one mirror candidate with an explicit, reportable criterion.
+
+    ``bounds`` is ``(lat_min, lon_min, lat_max, lon_max)``. ``auto`` tries
+    bounds, then the server fuzzed point, then a prior estimate, then held-out
+    distance observations. Held-out disambiguation must not be used when the
+    same observations are later scored as a held-out test.
+    """
+    if not fit.candidates:
+        return Disambiguation(None, fit.status, None, "no candidate")
+    if len(fit.candidates) == 1:
+        return Disambiguation(0, "unique", [0.0], "tangent solution")
+
+    notes: list[str] = []
+    if method in ("auto", "bounds") and bounds is not None:
+        lat_min, lon_min, lat_max, lon_max = bounds
+        inside = [
+            index
+            for index, candidate in enumerate(fit.candidates)
+            if lat_min <= candidate.lat <= lat_max
+            and lon_min <= candidate.lon <= lon_max
+        ]
+        if len(inside) == 1:
+            return Disambiguation(
+                inside[0], "bounds", None, "one candidate inside map bounds"
+            )
+        notes.append(f"bounds kept {len(inside)} candidates")
+
+    criteria = ["fuzzed", "prior", "heldout"] if method == "auto" else [method]
+    last_scores: list[float] | None = None
+    for criterion in criteria:
+        scores = _candidate_scores(fit, criterion, fuzzed_point, prior, held_out)
+        if scores is None:
+            continue
+        last_scores = scores
+        if abs(scores[0] - scores[1]) > min_separation_m:
+            chosen = 0 if scores[0] < scores[1] else 1
+            return Disambiguation(chosen, criterion, scores, "")
+        notes.append(f"{criterion} tie")
+    return Disambiguation(
+        None,
+        "ambiguous",
+        last_scores,
+        "; ".join(notes) or "no disambiguation criterion",
+    )
+
+
+def select_two_point_pair(
+    observations: Sequence[Observation],
+    prefer_cross_device: bool = True,
+) -> tuple[Observation, Observation] | None:
+    """Choose the best-conditioned pair: cross-device, same window, long baseline."""
+    usable = [
+        item
+        for item in observations
+        if item.distance_m is not None and item.distance_m >= 0.0
+    ]
+    best: tuple[tuple[float, ...], Observation, Observation] | None = None
+    for index, left in enumerate(usable):
+        for right in usable[index + 1 :]:
+            baseline = haversine_m(left.lat, left.lon, right.lat, right.lon)
+            if baseline < MIN_BASELINE_M:
+                continue
+            cross_device = int(
+                left.device_id is not None
+                and right.device_id is not None
+                and left.device_id != right.device_id
+            )
+            same_window = int(
+                left.window_id is not None
+                and right.window_id is not None
+                and left.window_id == right.window_id
+            )
+            left_ts = (
+                left.ts_normalized
+                if left.ts_normalized is not None
+                else left.first_seen_ts
+            )
+            right_ts = (
+                right.ts_normalized
+                if right.ts_normalized is not None
+                else right.first_seen_ts
+            )
+            delta = (
+                abs(left_ts - right_ts)
+                if left_ts is not None and right_ts is not None
+                else 0
+            )
+            if prefer_cross_device:
+                score = (cross_device, same_window, baseline, -delta)
+            else:
+                score = (same_window, baseline, -delta)
+            if best is None or score > best[0]:
+                best = (score, left, right)
+    return (best[1], best[2]) if best is not None else None
+
+
+def two_point_triangulate(
+    observations: Sequence[Observation],
+    fuzzed_point: tuple[float, float] | None = None,
+    bounds: tuple[float, float, float, float] | None = None,
+    prior: tuple[float, float] | None = None,
+    held_out: Sequence[Observation] | None = None,
+    method: str = "auto",
+    prefer_cross_device: bool = True,
+) -> TwoPointResult | None:
+    pair = select_two_point_pair(observations, prefer_cross_device=prefer_cross_device)
+    if pair is None:
+        return None
+    left, right = pair
+    fit = fit_two_point(left, right)
+    if fit is None:
+        return None
+    if fuzzed_point is None:
+        fuzzed = [
+            (item.fuzzed_lat, item.fuzzed_lon)
+            for item in (left, right)
+            if item.fuzzed_lat is not None and item.fuzzed_lon is not None
+        ]
+        if fuzzed:
+            fuzzed_point = (
+                sum(value[0] for value in fuzzed) / len(fuzzed),
+                sum(value[1] for value in fuzzed) / len(fuzzed),
+            )
+    disambiguation = disambiguate_two_point(
+        fit,
+        fuzzed_point=fuzzed_point,
+        bounds=bounds,
+        prior=prior,
+        held_out=held_out,
+        method=method,
+    )
+    chosen = (
+        fit.candidates[disambiguation.chosen_index]
+        if disambiguation.chosen_index is not None
+        else None
+    )
+    return TwoPointResult(
+        profile_key=fit.profile_key,
+        fit=fit,
+        disambiguation=disambiguation,
+        chosen=chosen,
+        observer_a=left,
+        observer_b=right,
+    )
+
+
+def two_point_snapshots(
+    snapshots: Sequence[Snapshot],
+    bounds: tuple[float, float, float, float] | None = None,
+    prior: tuple[float, float] | None = None,
+    method: str = "auto",
+) -> list[TwoPointResult]:
+    by_profile: dict[str, list[Observation]] = {}
+    for snapshot in snapshots:
+        for observation in snapshot.observations:
+            by_profile.setdefault(observation.profile_key, []).append(observation)
+    results = []
+    for observations in by_profile.values():
+        result = two_point_triangulate(
+            observations,
+            bounds=bounds,
+            prior=prior,
+            method=method,
+        )
+        if result is not None:
+            results.append(result)
+    results.sort(key=lambda item: item.profile_key)
+    return results
+
+
+def two_point_pairs(
+    pairs: Sequence[ProfilePair],
+    bounds: tuple[float, float, float, float] | None = None,
+    prior: tuple[float, float] | None = None,
+    method: str = "auto",
+) -> list[TwoPointResult]:
+    """Fit each already-associated profile/window pair independently."""
+    results: list[TwoPointResult] = []
+    for pair in pairs:
+        fit = fit_two_point(pair.left, pair.right)
+        if fit is None:
+            continue
+        fuzzed = [
+            (item.fuzzed_lat, item.fuzzed_lon)
+            for item in (pair.left, pair.right)
+            if item.fuzzed_lat is not None and item.fuzzed_lon is not None
+        ]
+        fuzzed_point = (
+            (
+                sum(value[0] for value in fuzzed) / len(fuzzed),
+                sum(value[1] for value in fuzzed) / len(fuzzed),
+            )
+            if fuzzed
+            else None
+        )
+        decision = disambiguate_two_point(
+            fit,
+            fuzzed_point=fuzzed_point,
+            bounds=bounds,
+            prior=prior,
+            method=method,
+        )
+        chosen = (
+            fit.candidates[decision.chosen_index]
+            if decision.chosen_index is not None
+            else None
+        )
+        results.append(
+            TwoPointResult(
+                profile_key=fit.profile_key,
+                fit=fit,
+                disambiguation=decision,
+                chosen=chosen,
+                observer_a=pair.left,
+                observer_b=pair.right,
+            )
+        )
+    results.sort(key=lambda item: (item.profile_key, item.observer_a.window_id or ""))
+    return results
+
+
+# ---------------------------------------------------------------------------
+# Multi-device association
+# ---------------------------------------------------------------------------
+
+
+def _median_distance_observation(items: Sequence[Observation]) -> Observation:
+    known = [item for item in items if item.distance_m is not None]
+    if not known:
+        return items[0]
+    median = _median([float(item.distance_m) for item in known])
+    assert median is not None
+    return min(known, key=lambda item: abs(float(item.distance_m) - median))
+
+
+def dedupe_observations(
+    observations: Sequence[Observation],
+) -> list[Observation]:
+    """One observation per (device, window, profile, coordinate).
+
+    Repeated snapshots from the same device/window/coordinate are collapsed to
+    the median-distance observation. This prevents a relaunch or a second
+    capture from being counted as an independent observation.
+    """
+    groups: dict[tuple[Any, ...], list[Observation]] = {}
+    for observation in observations:
+        key = (
+            observation.device_id,
+            observation.window_id,
+            observation.profile_key,
+            round(observation.lat, 7),
+            round(observation.lon, 7),
+        )
+        groups.setdefault(key, []).append(observation)
+    deduped = [_median_distance_observation(items) for items in groups.values()]
+    deduped.sort(
+        key=lambda item: (
+            item.ts_normalized
+            if item.ts_normalized is not None
+            else item.first_seen_ts,
+            item.device_id or "",
+            item.lat,
+            item.lon,
+        )
+    )
+    return deduped
+
+
+def pair_observations(
+    snapshots: Sequence[Snapshot],
+    max_time_delta_ms: int = DEFAULT_ASSOCIATION_WINDOW_MS,
+    require_cross_device: bool = True,
+) -> list[ProfilePair]:
+    """Pair observations of the same profile for two-point trilateration.
+
+    Window IDs are authoritative when present. Without them, observations are
+    paired only when their normalized timestamps differ by at most
+    ``max_time_delta_ms``. Profiles seen by one client only are kept for the
+    single-client solver but never produce a two-point pair.
+    """
+    observations = [
+        observation for snapshot in snapshots for observation in snapshot.observations
+    ]
+    deduped = dedupe_observations(observations)
+    by_profile: dict[str, list[Observation]] = {}
+    for observation in deduped:
+        if observation.distance_m is not None and observation.distance_m >= 0.0:
+            by_profile.setdefault(observation.profile_key, []).append(observation)
+
+    pairs: list[ProfilePair] = []
+    for profile_key, items in by_profile.items():
+        windows: dict[str | None, list[Observation]] = {}
+        for item in items:
+            windows.setdefault(item.window_id, []).append(item)
+        for window_id, window_items in windows.items():
+            best: ProfilePair | None = None
+            for index, left in enumerate(window_items):
+                for right in window_items[index + 1 :]:
+                    if require_cross_device:
+                        if (
+                            left.device_id is None
+                            or right.device_id is None
+                            or left.device_id == right.device_id
+                        ):
+                            continue
+                    baseline = haversine_m(left.lat, left.lon, right.lat, right.lon)
+                    if baseline < MIN_BASELINE_M:
+                        continue
+                    left_ts = (
+                        left.ts_normalized
+                        if left.ts_normalized is not None
+                        else left.first_seen_ts
+                    )
+                    right_ts = (
+                        right.ts_normalized
+                        if right.ts_normalized is not None
+                        else right.first_seen_ts
+                    )
+                    delta = (
+                        abs(left_ts - right_ts)
+                        if left_ts is not None and right_ts is not None
+                        else None
+                    )
+                    if (
+                        window_id is None
+                        and delta is not None
+                        and delta > max_time_delta_ms
+                    ):
+                        continue
+                    candidate = ProfilePair(
+                        profile_key=profile_key,
+                        window_id=window_id,
+                        left=left,
+                        right=right,
+                        time_delta_ms=delta,
+                        baseline_m=baseline,
+                    )
+                    if best is None or _pair_sort_key(candidate) > _pair_sort_key(best):
+                        best = candidate
+            if best is not None:
+                pairs.append(best)
+    pairs.sort(key=lambda item: (item.profile_key, item.window_id or ""))
+    return pairs
+
+
+def _pair_sort_key(pair: ProfilePair) -> tuple[float, ...]:
+    # Smaller time delta is better; longer baseline is better.
+    delta = pair.time_delta_ms if pair.time_delta_ms is not None else 0
+    return (-float(delta), pair.baseline_m)
+
+
+def select_farthest_subset(
+    observations: Sequence[Observation], count: int = 3
+) -> list[Observation]:
+    """Greedy farthest-point subset for well-conditioned LM fits."""
+    usable = [item for item in observations if item.distance_m is not None]
+    if len(usable) <= count:
+        return list(usable)
+    best_pair: tuple[float, Observation, Observation] | None = None
+    for index, left in enumerate(usable):
+        for right in usable[index + 1 :]:
+            baseline = haversine_m(left.lat, left.lon, right.lat, right.lon)
+            if best_pair is None or baseline > best_pair[0]:
+                best_pair = (baseline, left, right)
+    if best_pair is None:
+        return list(usable[:count])
+    selected = [best_pair[1], best_pair[2]]
+    while len(selected) < count:
+        remaining = [item for item in usable if item not in selected]
+        if not remaining:
+            break
+        next_item = max(
+            remaining,
+            key=lambda item: min(
+                haversine_m(item.lat, item.lon, chosen.lat, chosen.lon)
+                for chosen in selected
+            ),
+        )
+        selected.append(next_item)
+    return selected
+
+
+def _predict_distance(lat: float, lon: float, observer: Observation) -> float:
+    return haversine_m(lat, lon, observer.lat, observer.lon)
+
+
+def evaluate_holdout(
+    snapshots: Sequence[Snapshot],
+    disambiguation: str = "fuzzed",
+    max_time_delta_ms: int = DEFAULT_ASSOCIATION_WINDOW_MS,
+    min_observations: int = 3,
+    bounds: tuple[float, float, float, float] | None = None,
+    prior: tuple[float, float] | None = None,
+) -> list[HoldoutCase]:
+    """Leave-one-out prediction: fit on 2+ observations, predict the held-out one.
+
+    The 2-point model is disambiguated without the held-out observation
+    (``fuzzed`` by default) so the prediction is not circular. The LM model is
+    fitted on the remaining observations when at least three are available.
+    ``oracle`` and ``worst`` bound the cost of the mirror ambiguity.
+    """
+    observations = dedupe_observations(
+        [observation for snapshot in snapshots for observation in snapshot.observations]
+    )
+    by_profile: dict[str, list[Observation]] = {}
+    for observation in observations:
+        if observation.distance_m is not None and observation.distance_m >= 0.0:
+            by_profile.setdefault(observation.profile_key, []).append(observation)
+
+    cases: list[HoldoutCase] = []
+    for profile_key, items in by_profile.items():
+        if len(items) < min_observations:
+            continue
+        for held_out in items:
+            remaining = [item for item in items if item is not held_out]
+            pair = select_two_point_pair(remaining, prefer_cross_device=True)
+            if pair is None:
+                continue
+            fit = fit_two_point(*pair)
+            if fit is None or not fit.candidates:
+                continue
+            fuzzed = [
+                (item.fuzzed_lat, item.fuzzed_lon)
+                for item in pair
+                if item.fuzzed_lat is not None and item.fuzzed_lon is not None
+            ]
+            fuzzed_point = (
+                (
+                    sum(value[0] for value in fuzzed) / len(fuzzed),
+                    sum(value[1] for value in fuzzed) / len(fuzzed),
+                )
+                if fuzzed
+                else None
+            )
+            decision = disambiguate_two_point(
+                fit,
+                fuzzed_point=fuzzed_point,
+                bounds=bounds,
+                prior=prior,
+                method=disambiguation,
+            )
+            errors = [
+                abs(
+                    _predict_distance(candidate.lat, candidate.lon, held_out)
+                    - float(held_out.distance_m)
+                )
+                for candidate in fit.candidates
+            ]
+            chosen_error = (
+                errors[decision.chosen_index]
+                if decision.chosen_index is not None
+                else None
+            )
+            lm_error = None
+            lm3_error = None
+            if len(remaining) >= 3:
+                lm = triangulate(remaining)
+                if lm is not None:
+                    lm_error = abs(
+                        _predict_distance(lm.lat, lm.lon, held_out)
+                        - float(held_out.distance_m)
+                    )
+                lm3 = triangulate(select_farthest_subset(remaining, 3))
+                if lm3 is not None:
+                    lm3_error = abs(
+                        _predict_distance(lm3.lat, lm3.lon, held_out)
+                        - float(held_out.distance_m)
+                    )
+            cases.append(
+                HoldoutCase(
+                    profile_key=profile_key,
+                    held_out_run_id=held_out.run_id,
+                    fit_run_ids=[pair[0].run_id, pair[1].run_id],
+                    baseline_m=fit.baseline_m,
+                    spread_m=fit.spread_m,
+                    status=fit.status,
+                    disambiguation_method=decision.method,
+                    chosen_error_m=chosen_error,
+                    oracle_error_m=min(errors),
+                    worst_error_m=max(errors),
+                    lm_error_m=lm_error,
+                    lm3_error_m=lm3_error,
+                )
+            )
+    cases.sort(key=lambda item: (item.profile_key, item.held_out_run_id))
+    return cases
+
+
+def _error_stats(values: Sequence[float | None]) -> dict[str, Any]:
+    known = [float(value) for value in values if value is not None]
+    if not known:
+        return {"count": 0, "rmse_m": None, "mae_m": None, "median_m": None}
+    return {
+        "count": len(known),
+        "rmse_m": math.sqrt(sum(value * value for value in known) / len(known)),
+        "mae_m": sum(known) / len(known),
+        "median_m": _median(known),
+    }
+
+
+def summarize_holdout(
+    cases: Sequence[HoldoutCase], tie_tolerance_m: float = 1.0
+) -> dict[str, Any]:
+    paired = [
+        case
+        for case in cases
+        if case.chosen_error_m is not None and case.lm_error_m is not None
+    ]
+    differences = [
+        float(case.lm_error_m) - float(case.chosen_error_m) for case in paired
+    ]
+    wins = sum(1 for value in differences if value > tie_tolerance_m)
+    losses = sum(1 for value in differences if value < -tie_tolerance_m)
+    ties = len(differences) - wins - losses
+    return {
+        "cases": len(cases),
+        "profiles": len({case.profile_key for case in cases}),
+        "status_counts": {
+            status: sum(1 for case in cases if case.status == status)
+            for status in sorted({case.status for case in cases})
+        },
+        "disambiguation_counts": {
+            method: sum(1 for case in cases if case.disambiguation_method == method)
+            for method in sorted({case.disambiguation_method for case in cases})
+        },
+        "two_point_chosen": _error_stats([case.chosen_error_m for case in cases]),
+        "two_point_oracle": _error_stats([case.oracle_error_m for case in cases]),
+        "two_point_worst": _error_stats([case.worst_error_m for case in cases]),
+        "lm_remaining": _error_stats([case.lm_error_m for case in cases]),
+        "lm_three": _error_stats([case.lm3_error_m for case in cases]),
+        "paired_cases": len(paired),
+        "paired_two_point": _error_stats([case.chosen_error_m for case in paired]),
+        "paired_lm": _error_stats([case.lm_error_m for case in paired]),
+        "paired_absolute_difference": _error_stats(
+            [abs(value) for value in differences]
+        ),
+        "paired_mean_difference_lm_minus_two_point_m": (
+            sum(differences) / len(differences) if differences else None
+        ),
+        "paired_wins_two_point": wins,
+        "paired_losses_two_point": losses,
+        "paired_ties": ties,
+        "tie_tolerance_m": tie_tolerance_m,
+        "spread_median_m": _median([case.spread_m for case in cases]),
+        "baseline_median_m": _median([case.baseline_m for case in cases]),
+    }

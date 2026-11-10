@@ -17,6 +17,9 @@ data class GridLabRequest(
     val firstN: Int = 24,
     val columns: Int = 3,
     val rows: Int = 3,
+    val deviceId: String = "",
+    val windowId: String = "",
+    val hostStartedAtMs: Long = 0L,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("runId", runId)
@@ -26,6 +29,9 @@ data class GridLabRequest(
         put("firstN", firstN)
         put("columns", columns)
         put("rows", rows)
+        put("deviceId", deviceId)
+        put("windowId", windowId)
+        put("hostStartedAtMs", hostStartedAtMs)
     }
 
     companion object {
@@ -42,6 +48,9 @@ data class GridLabRequest(
                 firstN = json.intOrNull("firstN") ?: 24,
                 columns = json.intOrNull("columns") ?: 3,
                 rows = json.intOrNull("rows") ?: 3,
+                deviceId = json.stringOrNull("deviceId").orEmpty(),
+                windowId = json.stringOrNull("windowId").orEmpty(),
+                hostStartedAtMs = json.longOrNull("hostStartedAtMs") ?: 0L,
             )
         }.getOrNull()
     }
@@ -83,6 +92,8 @@ data class GridLabEvent(
     val contentType: String? = null,
     val isOnline: Boolean? = null,
     val isVisiting: Boolean? = null,
+    val deviceId: String? = null,
+    val windowId: String? = null,
 ) {
     fun toJson(): JSONObject = JSONObject().apply {
         put("type", type)
@@ -115,6 +126,8 @@ data class GridLabEvent(
         putIfNotNull("contentType", contentType)
         putIfNotNull("isOnline", isOnline)
         putIfNotNull("isVisiting", isVisiting)
+        putIfNotNull("deviceId", deviceId)
+        putIfNotNull("windowId", windowId)
     }
 
     companion object {
@@ -155,6 +168,8 @@ data class GridLabEvent(
                 contentType = json.stringOrNull("contentType"),
                 isOnline = json.booleanOrNull("isOnline"),
                 isVisiting = json.booleanOrNull("isVisiting"),
+                deviceId = json.stringOrNull("deviceId"),
+                windowId = json.stringOrNull("windowId"),
             )
         }.getOrNull()
     }

@@ -41,15 +41,24 @@ from pathlib import Path
 from typing import Any, Iterable, Sequence
 
 from grid_lab_analysis import (
+    DEFAULT_ASSOCIATION_WINDOW_MS,
+    HoldoutCase,
     Observation,
     Snapshot,
+    TwoPointResult,
     anonymize_profile,
     build_snapshot,
+    evaluate_holdout,
+    haversine_m,
     label_map,
     load_session,
+    pair_observations,
     parse_distance_text,
     summarize,
+    summarize_holdout,
     triangulate_snapshots,
+    two_point_pairs,
+    two_point_snapshots,
 )
 
 ADB = os.environ.get("ADB", "adb")
@@ -178,6 +187,17 @@ class Device:
                 timeout=60,
             )
 
+    def launch_nowait(self, package: str) -> None:
+        """Start the launcher without waiting, so two devices start together."""
+        component = self.resolve_launcher(package)
+        if component:
+            self.shell(f"am start -n {component}", timeout=60)
+        else:
+            self.shell(
+                f"monkey -p {package} -c android.intent.category.LAUNCHER 1",
+                timeout=60,
+            )
+
     def current_focus(self) -> str:
         output = self.shell(
             "dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", check=False
@@ -185,6 +205,8 @@ class Device:
         return output
 
     def wait_for_package(self, package: str, timeout: int = 45) -> bool:
+        if self.dry_run:
+            return False
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
             focus = self.current_focus()
@@ -310,6 +332,25 @@ def parse_center(value: str) -> tuple[float, float]:
     if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
         raise argparse.ArgumentTypeError("center out of range")
     return lat, lon
+
+
+def parse_bounds(value: str) -> tuple[float, float, float, float]:
+    parts = [part.strip() for part in value.split(",")]
+    if len(parts) != 4:
+        raise argparse.ArgumentTypeError(
+            "bounds must be 'lat_min,lon_min,lat_max,lon_max'"
+        )
+    try:
+        lat_min, lon_min, lat_max, lon_max = (float(part) for part in parts)
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError("bounds must contain numbers") from exc
+    if not (-90.0 <= lat_min <= 90.0 and -90.0 <= lat_max <= 90.0):
+        raise argparse.ArgumentTypeError("bounds latitude out of range")
+    if not (-180.0 <= lon_min <= 180.0 and -180.0 <= lon_max <= 180.0):
+        raise argparse.ArgumentTypeError("bounds longitude out of range")
+    if lat_min >= lat_max or lon_min >= lon_max:
+        raise argparse.ArgumentTypeError("bounds min must be lower than max")
+    return lat_min, lon_min, lat_max, lon_max
 
 
 def _sanitize_label(label: str) -> str:
@@ -559,13 +600,27 @@ def _read_raw_sessions(
     columns: int,
     rows: int,
     order: dict[str, int] | None = None,
+    metadata: dict[str, dict[str, Any]] | None = None,
 ) -> list[Snapshot]:
     snapshots: list[Snapshot] = []
-    paths = sorted(raw_dir.glob("*.jsonl"))
+    paths = sorted(raw_dir.rglob("*.jsonl"))
     if order:
         paths.sort(key=lambda path: order.get(path.stem, 10_000))
     for path in paths:
         session = load_session(str(path))
+        meta = (metadata or {}).get(session.run_id, {})
+        if session.device_id is None:
+            parent = path.parent
+            session.device_id = parent.name if parent != raw_dir else None
+        if meta.get("deviceId"):
+            session.device_id = str(meta["deviceId"])
+        if meta.get("windowId"):
+            session.window_id = str(meta["windowId"])
+        if meta.get("clockSkewMs") is not None:
+            try:
+                session.clock_skew_ms = int(meta["clockSkewMs"])
+            except (TypeError, ValueError):
+                pass
         snapshot = build_snapshot(
             session,
             first_n=first_n,
@@ -575,6 +630,393 @@ def _read_raw_sessions(
         if snapshot is not None:
             snapshots.append(snapshot)
     return snapshots
+
+
+@dataclass
+class PairWindow:
+    label: str
+    lat_a: float
+    lon_a: float
+    lat_b: float
+    lon_b: float
+
+
+def parse_pair_spec(value: str) -> list[PairWindow]:
+    windows: list[PairWindow] = []
+    for index, raw in enumerate(value.split(";")):
+        raw = raw.strip()
+        if not raw:
+            continue
+        parts = raw.split(":")
+        if len(parts) != 3:
+            raise ValueError("--pairs entries must be 'label:latA,lonA:latB,lonB'")
+        label = _sanitize_label(parts[0])
+        try:
+            lat_a, lon_a = (float(item) for item in parts[1].split(","))
+            lat_b, lon_b = (float(item) for item in parts[2].split(","))
+        except ValueError as exc:
+            raise ValueError("--pairs coordinates must be numeric") from exc
+        for lat, lon in ((lat_a, lon_a), (lat_b, lon_b)):
+            if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                raise ValueError(
+                    f"coordinate out of range in --pairs entry {index + 1}"
+                )
+        windows.append(PairWindow(label, lat_a, lon_a, lat_b, lon_b))
+    if not windows:
+        raise ValueError("--pairs produced no windows")
+    return windows
+
+
+def generate_pair_windows(args: argparse.Namespace) -> list[PairWindow]:
+    if args.pairs:
+        return parse_pair_spec(args.pairs)
+    baselines = [
+        float(item.strip()) for item in str(args.baselines).split(",") if item.strip()
+    ]
+    if not baselines:
+        baselines = [0.01]
+    if args.center is None:
+        raise ValueError("--center is required when --pairs is not used")
+    center_lat, center_lon = args.center
+    windows: list[PairWindow] = []
+    for baseline in baselines:
+        if baseline <= 0.0:
+            raise ValueError("--baselines values must be positive")
+        for repeat in range(max(1, args.repeat)):
+            half = baseline / 2.0
+            if args.axis == "lat":
+                lat_a, lon_a = center_lat - half, center_lon
+                lat_b, lon_b = center_lat + half, center_lon
+            else:
+                lat_a, lon_a = center_lat, center_lon - half
+                lat_b, lon_b = center_lat, center_lon + half
+            for lat, lon in ((lat_a, lon_a), (lat_b, lon_b)):
+                if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                    raise ValueError("generated coordinate out of range")
+            windows.append(
+                PairWindow(
+                    label=f"baseline-{baseline:g}-r{repeat + 1}",
+                    lat_a=round(lat_a, 7),
+                    lon_a=round(lon_a, 7),
+                    lat_b=round(lat_b, 7),
+                    lon_b=round(lon_b, 7),
+                )
+            )
+    return windows
+
+
+def _wait_for_pair_stable(
+    labs: Sequence[tuple[GridLab, str]],
+    min_events: int,
+    stable_seconds: int,
+    timeout: int,
+) -> dict[str, tuple[bool, int]]:
+    if any(lab.device.dry_run for lab, _ in labs):
+        return {run_id: (False, 0) for _, run_id in labs}
+    deadline = time.monotonic() + timeout
+    last_sizes = {run_id: -1 for _, run_id in labs}
+    stable_since: dict[str, float | None] = {run_id: None for _, run_id in labs}
+    result = {run_id: (False, 0) for _, run_id in labs}
+    while time.monotonic() < deadline:
+        all_stable = True
+        for lab, run_id in labs:
+            size = lab.session_size(run_id)
+            if size > 0 and size == last_sizes[run_id]:
+                if stable_since[run_id] is None:
+                    stable_since[run_id] = time.monotonic()
+                elif time.monotonic() - stable_since[run_id] >= stable_seconds:
+                    lines = lab.session_lines(run_id)
+                    result[run_id] = (lines >= min_events, lines)
+                    if lines < min_events:
+                        all_stable = False
+                else:
+                    all_stable = False
+            else:
+                stable_since[run_id] = None
+                last_sizes[run_id] = size
+                all_stable = False
+        if all_stable and all(settled for settled, _ in result.values()):
+            break
+        time.sleep(2)
+    for lab, run_id in labs:
+        settled, lines = result[run_id]
+        if not settled:
+            result[run_id] = (False, lab.session_lines(run_id))
+    return result
+
+
+def _read_session_header(path: Path) -> dict[str, Any]:
+    if not path.is_file():
+        return {}
+    try:
+        with path.open(encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    raw = json.loads(line)
+                except ValueError:
+                    continue
+                if isinstance(raw, dict) and raw.get("type") == "session":
+                    return raw
+    except OSError:
+        return {}
+    return {}
+
+
+def run_pair_sequence(args: argparse.Namespace) -> Path:
+    """Run two clients on a shared coordinate window and capture both sessions."""
+    device_a = Device(args.serial_a, dry_run=args.dry_run)
+    device_b = Device(args.serial_b, dry_run=args.dry_run)
+    lab_a = GridLab(device_a, args.package_a, args.manager_package_a)
+    lab_b = GridLab(device_b, args.package_b, args.manager_package_b)
+    windows = generate_pair_windows(args)
+
+    out_dir = Path(args.out)
+    raw_a = out_dir / "raw" / args.device_id_a
+    raw_b = out_dir / "raw" / args.device_id_b
+    ui_dir = out_dir / "ui"
+    screens_dir = out_dir / "screens"
+    for directory in (raw_a, raw_b, ui_dir, screens_dir):
+        directory.mkdir(parents=True, exist_ok=True)
+
+    original_a = lab_a.read_location()
+    original_b = lab_b.read_location()
+    stamp = utc_stamp()
+    manifest: dict[str, Any] = {
+        "created_at": datetime.now(timezone.utc).isoformat(),
+        "mode": "two-device",
+        "devices": [
+            {
+                "id": args.device_id_a,
+                "serial": args.serial_a,
+                "package": args.package_a,
+                "managerPackage": args.manager_package_a,
+            },
+            {
+                "id": args.device_id_b,
+                "serial": args.serial_b,
+                "package": args.package_b,
+                "managerPackage": args.manager_package_b,
+            },
+        ],
+        "settings": {
+            "firstN": args.first_n,
+            "columns": args.columns,
+            "rows": args.rows,
+            "axis": args.axis,
+            "baselines": args.baselines,
+            "repeat": args.repeat,
+            "throttleSeconds": args.throttle,
+            "maxTimeDeltaMs": int(args.max_time_delta * 1000),
+        },
+        "windows": [],
+        "runs": [],
+    }
+    (out_dir / "manifest.json").write_text(
+        json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+    )
+    print(f"Two-client grid lab: {len(windows)} windows, output {out_dir}")
+
+    lab_a.enable()
+    lab_b.enable()
+    lab_a.clear_sessions()
+    lab_b.clear_sessions()
+    sequence = 0
+    try:
+        for index, window in enumerate(windows):
+            window_id = f"{stamp}-{window.label}"
+            run_a = f"{window_id}-{args.device_id_a}"
+            run_b = f"{window_id}-{args.device_id_b}"
+            host_started_ms = int(time.time() * 1000)
+            request_a = {
+                "runId": run_a,
+                "lat": window.lat_a,
+                "lon": window.lon_a,
+                "label": f"{window.label}-A",
+                "firstN": args.first_n,
+                "columns": args.columns,
+                "rows": args.rows,
+                "deviceId": args.device_id_a,
+                "windowId": window_id,
+                "hostStartedAtMs": host_started_ms,
+            }
+            request_b = {
+                "runId": run_b,
+                "lat": window.lat_b,
+                "lon": window.lon_b,
+                "label": f"{window.label}-B",
+                "firstN": args.first_n,
+                "columns": args.columns,
+                "rows": args.rows,
+                "deviceId": args.device_id_b,
+                "windowId": window_id,
+                "hostStartedAtMs": host_started_ms,
+            }
+            print(
+                f"[{index + 1}/{len(windows)}] {window.label}: "
+                f"A=({window.lat_a:.6f}, {window.lon_a:.6f}) "
+                f"B=({window.lat_b:.6f}, {window.lon_b:.6f})"
+            )
+            lab_a.write_request(request_a)
+            lab_b.write_request(request_b)
+            lab_a.set_location(window.lat_a, window.lon_a)
+            lab_b.set_location(window.lat_b, window.lon_b)
+            device_a.force_stop(args.package_a)
+            device_b.force_stop(args.package_b)
+            device_a.launch_nowait(args.package_a)
+            launch_a_ms = int(time.time() * 1000)
+            device_b.launch_nowait(args.package_b)
+            launch_b_ms = int(time.time() * 1000)
+            focused_a = device_a.wait_for_package(
+                args.package_a, timeout=args.launch_timeout
+            )
+            focused_b = device_b.wait_for_package(
+                args.package_b, timeout=args.launch_timeout
+            )
+            if not focused_a:
+                print("  warning: device A did not reach foreground")
+            if not focused_b:
+                print("  warning: device B did not reach foreground")
+            if not args.no_dismiss_dialogs:
+                if focused_a:
+                    _dismiss_known_dialogs(device_a, ui_dir, f"{run_a}-pre")
+                if focused_b:
+                    _dismiss_known_dialogs(device_b, ui_dir, f"{run_b}-pre")
+            if args.settle > 0:
+                time.sleep(args.settle)
+            states = _wait_for_pair_stable(
+                [(lab_a, run_a), (lab_b, run_b)],
+                min_events=args.min_events,
+                stable_seconds=args.stable_seconds,
+                timeout=args.max_wait,
+            )
+            run_records = []
+            for device, lab, package, run_id, device_id, lat, lon, launch_ms in (
+                (
+                    device_a,
+                    lab_a,
+                    args.package_a,
+                    run_a,
+                    args.device_id_a,
+                    window.lat_a,
+                    window.lon_a,
+                    launch_a_ms,
+                ),
+                (
+                    device_b,
+                    lab_b,
+                    args.package_b,
+                    run_b,
+                    args.device_id_b,
+                    window.lat_b,
+                    window.lon_b,
+                    launch_b_ms,
+                ),
+            ):
+                destination = (
+                    raw_a if device is device_a else raw_b
+                ) / f"{run_id}.jsonl"
+                if not lab.pull_session(run_id, destination):
+                    destination.write_text("", encoding="utf-8")
+                    print(f"  warning: {device_id} session file missing")
+                header = _read_session_header(destination)
+                header_ts = header.get("ts")
+                clock_skew = (
+                    int(header_ts) - host_started_ms
+                    if isinstance(header_ts, (int, float))
+                    else None
+                )
+                settled, lines = states[run_id]
+                print(
+                    f"  {device_id}: {'stable' if settled else 'incomplete'} "
+                    f"({lines} lines, observed offset {clock_skew} ms)"
+                )
+                run_records.append(
+                    {
+                        "deviceId": device_id,
+                        "runId": run_id,
+                        "label": f"{window.label}-{'A' if device is device_a else 'B'}",
+                        "lat": lat,
+                        "lon": lon,
+                        "headerTs": header_ts,
+                        "clockSkewMs": clock_skew,
+                        "startedAtHostMs": host_started_ms,
+                        "launchAtHostMs": launch_ms,
+                        "settled": settled,
+                        "eventLines": lines,
+                    }
+                )
+                if args.ui_dump:
+                    remote = f"/sdcard/grid-lab-{run_id}.xml"
+                    device.uiautomator_dump(remote)
+                    local = ui_dir / f"{device_id}-{run_id}.xml"
+                    if device.exists(remote):
+                        device.pull(remote, local)
+                        device.remove(remote)
+                if args.screenshots:
+                    remote = f"/sdcard/grid-lab-{run_id}.png"
+                    device.screencap(remote)
+                    local = screens_dir / f"{device_id}-{run_id}.png"
+                    if device.exists(remote):
+                        device.pull(remote, local)
+                        device.remove(remote)
+                sequence += 1
+                manifest["runs"].append(
+                    {
+                        "sequence": sequence,
+                        "runId": run_id,
+                        "label": f"{window.label}-{'A' if device is device_a else 'B'}",
+                        "lat": lat,
+                        "lon": lon,
+                        "deviceId": device_id,
+                        "windowId": window_id,
+                        "clockSkewMs": clock_skew,
+                    }
+                )
+            manifest["windows"].append(
+                {
+                    "windowId": window_id,
+                    "label": window.label,
+                    "latA": window.lat_a,
+                    "lonA": window.lon_a,
+                    "latB": window.lat_b,
+                    "lonB": window.lon_b,
+                    "startedAtHostMs": host_started_ms,
+                    "complete": all(record["settled"] for record in run_records),
+                    "runs": run_records,
+                }
+            )
+            (out_dir / "manifest.json").write_text(
+                json.dumps(manifest, indent=2) + "\n", encoding="utf-8"
+            )
+            if index + 1 < len(windows) and args.throttle > 0:
+                print(f"  throttle {args.throttle}s")
+                time.sleep(args.throttle)
+    finally:
+        lab_a.restore_location(original_a)
+        lab_b.restore_location(original_b)
+        if not args.keep_marker:
+            lab_a.disable()
+            lab_b.disable()
+        device_a.force_stop(args.package_a)
+        device_b.force_stop(args.package_b)
+
+    if not args.skip_analyze:
+        analyze_outputs(
+            out_dir,
+            first_n=args.first_n,
+            columns=args.columns,
+            rows=args.rows,
+            anonymize=not args.no_anonymize,
+            include_names=args.include_names,
+            max_time_delta_ms=int(args.max_time_delta * 1000),
+            disambiguation=args.disambiguation,
+            bounds=args.bounds,
+            prior=args.prior,
+        )
+    return out_dir
 
 
 def _median_or_none(values: Sequence[float]) -> float | None:
@@ -716,6 +1158,174 @@ def _write_triangulation(
     return rows
 
 
+def _manifest_metadata(
+    manifest: dict[str, Any],
+) -> tuple[dict[str, dict[str, Any]], dict[str, int]]:
+    metadata: dict[str, dict[str, Any]] = {}
+    order: dict[str, int] = {}
+    sequence = 0
+    for entry in manifest.get("runs", []):
+        run_id = entry.get("runId")
+        if not isinstance(run_id, str):
+            continue
+        metadata[run_id] = entry
+        entry_sequence = entry.get("sequence")
+        if isinstance(entry_sequence, int):
+            order[run_id] = entry_sequence
+            sequence = max(sequence, entry_sequence)
+        else:
+            sequence += 1
+            order[run_id] = sequence
+    for window in manifest.get("windows", []):
+        window_id = window.get("windowId")
+        for entry in window.get("runs", []):
+            run_id = entry.get("runId")
+            if not isinstance(run_id, str):
+                continue
+            merged = dict(entry)
+            if window_id:
+                merged["windowId"] = window_id
+            metadata[run_id] = merged
+            if run_id not in order:
+                sequence += 1
+                order[run_id] = sequence
+    return metadata, order
+
+
+def _observation_ts(observation: Observation) -> int:
+    if observation.ts_normalized is not None:
+        return observation.ts_normalized
+    return observation.first_seen_ts
+
+
+def _two_point_rows(
+    results: Sequence[TwoPointResult],
+    labels: dict[str, str],
+    anonymize: bool,
+) -> list[dict[str, Any]]:
+    rows: list[dict[str, Any]] = []
+    for result in results:
+        fit = result.fit
+        first = fit.candidates[0] if fit.candidates else None
+        second = fit.candidates[1] if len(fit.candidates) > 1 else None
+        chosen = result.chosen
+        left_ts = _observation_ts(result.observer_a)
+        right_ts = _observation_ts(result.observer_b)
+        rows.append(
+            {
+                "profile_key": anonymize_profile(result.profile_key)
+                if anonymize
+                else result.profile_key,
+                "profile_label": labels.get(result.profile_key, ""),
+                "window_id": result.observer_a.window_id or "",
+                "device_a": result.observer_a.device_id or "",
+                "device_b": result.observer_b.device_id or "",
+                "status": fit.status,
+                "baseline_m": fit.baseline_m,
+                "along_m": fit.along_m,
+                "offset_m": fit.offset_m,
+                "spread_m": fit.spread_m,
+                "candidate_a_lat": first.lat if first else None,
+                "candidate_a_lon": first.lon if first else None,
+                "candidate_b_lat": second.lat if second else None,
+                "candidate_b_lon": second.lon if second else None,
+                "chosen_side": chosen.side if chosen else None,
+                "chosen_lat": chosen.lat if chosen else None,
+                "chosen_lon": chosen.lon if chosen else None,
+                "disambiguation": result.disambiguation.method,
+                "residual_rms_m": fit.residual_rms_m,
+                "max_residual_m": fit.max_residual_m,
+                "gap_m": fit.gap_m,
+                "time_delta_ms": abs(left_ts - right_ts),
+            }
+        )
+    return rows
+
+
+def _write_two_point(path: Path, rows: Sequence[dict[str, Any]]) -> None:
+    header = [
+        "profile_key",
+        "profile_label",
+        "window_id",
+        "device_a",
+        "device_b",
+        "status",
+        "baseline_m",
+        "along_m",
+        "offset_m",
+        "spread_m",
+        "candidate_a_lat",
+        "candidate_a_lon",
+        "candidate_b_lat",
+        "candidate_b_lon",
+        "chosen_side",
+        "chosen_lat",
+        "chosen_lon",
+        "disambiguation",
+        "residual_rms_m",
+        "max_residual_m",
+        "gap_m",
+        "time_delta_ms",
+    ]
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=header)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: row.get(key) for key in header})
+
+
+def _holdout_rows(
+    cases: Sequence[HoldoutCase],
+    labels: dict[str, str],
+    anonymize: bool,
+) -> list[dict[str, Any]]:
+    rows = []
+    for case in cases:
+        rows.append(
+            {
+                "profile_key": anonymize_profile(case.profile_key)
+                if anonymize
+                else case.profile_key,
+                "profile_label": labels.get(case.profile_key, ""),
+                "held_out_run_id": case.held_out_run_id,
+                "fit_run_ids": "|".join(case.fit_run_ids),
+                "baseline_m": case.baseline_m,
+                "spread_m": case.spread_m,
+                "status": case.status,
+                "disambiguation": case.disambiguation_method,
+                "chosen_error_m": case.chosen_error_m,
+                "oracle_error_m": case.oracle_error_m,
+                "worst_error_m": case.worst_error_m,
+                "lm_error_m": case.lm_error_m,
+                "lm3_error_m": case.lm3_error_m,
+            }
+        )
+    return rows
+
+
+def _write_holdout(path: Path, rows: Sequence[dict[str, Any]]) -> None:
+    header = [
+        "profile_key",
+        "profile_label",
+        "held_out_run_id",
+        "fit_run_ids",
+        "baseline_m",
+        "spread_m",
+        "status",
+        "disambiguation",
+        "chosen_error_m",
+        "oracle_error_m",
+        "worst_error_m",
+        "lm_error_m",
+        "lm3_error_m",
+    ]
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=header)
+        writer.writeheader()
+        for row in rows:
+            writer.writerow({key: row.get(key) for key in header})
+
+
 def _write_report(
     path: Path,
     snapshots: Sequence[Snapshot],
@@ -723,6 +1333,10 @@ def _write_report(
     triangulation: Sequence[dict[str, Any]],
     settings: RunSettings,
     out_dir: Path,
+    two_point: Sequence[dict[str, Any]] = (),
+    holdout: dict[str, Any] | None = None,
+    association: dict[str, Any] | None = None,
+    mode: str = "single-device",
 ) -> None:
     labels = label_map(snapshots)
     lines: list[str] = []
@@ -761,6 +1375,7 @@ def _write_report(
     lines.append("| metric | value |")
     lines.append("|---|---|")
     lines.append(f"| runs | {len(summary['runs'])} |")
+    lines.append(f"| mode | {mode} |")
     lines.append(f"| unique profiles | {summary['unique_profiles']} |")
     lines.append(
         f"| first-N boundary median | {_format_m(summary['thresholds']['first_n_boundary_median_m'])} |"
@@ -868,6 +1483,113 @@ def _write_report(
             "multilateration requires >= 3 non-collinear coordinates."
         )
     lines.append("")
+    lines.append("## Two-point triangulation (two observers)")
+    lines.append("")
+    if two_point:
+        statuses = sorted({row["status"] for row in two_point})
+        chosen_count = sum(1 for row in two_point if row.get("chosen_side") is not None)
+        ambiguous_count = sum(
+            1 for row in two_point if row.get("disambiguation") == "ambiguous"
+        )
+        lines.append("| metric | value |")
+        lines.append("|---|---|")
+        lines.append(f"| profile/window pairs | {len(two_point)} |")
+        for status in statuses:
+            lines.append(
+                f"| status `{status}` | {sum(1 for row in two_point if row['status'] == status)} |"
+            )
+        lines.append(f"| disambiguated | {chosen_count} |")
+        lines.append(f"| still ambiguous | {ambiguous_count} |")
+        lines.append(
+            f"| median baseline | {_format_m(_median_or_none([row['baseline_m'] for row in two_point]))} |"
+        )
+        lines.append(
+            f"| median mirror spread | {_format_m(_median_or_none([row['spread_m'] for row in two_point]))} |"
+        )
+        lines.append("")
+        lines.append(
+            "| profile | window | status | baseline | spread | chosen side | method | residual RMS |"
+        )
+        lines.append("|---|---|---|---|---|---|---|---|")
+        for row in two_point[:30]:
+            lines.append(
+                f"| {row['profile_label']} | {row['window_id']} | {row['status']} | "
+                f"{_format_m(row['baseline_m'])} | {_format_m(row['spread_m'])} | "
+                f"{row.get('chosen_side') if row.get('chosen_side') is not None else '—'} | "
+                f"{row['disambiguation']} | {_format_m(row.get('residual_rms_m'))} |"
+            )
+        if len(two_point) > 30:
+            lines.append("")
+            lines.append(f"Only the first 30 of {len(two_point)} rows are shown.")
+    else:
+        lines.append(
+            "No profile had two usable observations on two different devices/windows. "
+            "Two-point trilateration requires two known observers and two distances."
+        )
+    lines.append("")
+    lines.append("## Held-out prediction (2-point vs 3+ point)")
+    lines.append("")
+    if holdout and holdout.get("cases"):
+        lines.append(
+            "The 2-point model is fitted on two observations and predicts the distance "
+            "to a third, independent observation. The LM model is fitted on all "
+            "remaining observations (or exactly three for the `lm_three` row). "
+            "`oracle` is the best mirror candidate and `worst` the other one; the gap "
+            "between them is the cost of the ambiguity. Without ground truth these "
+            "are prediction-consistency errors, not absolute accuracy."
+        )
+        lines.append("")
+        lines.append("| model | cases | RMSE | MAE | median |")
+        lines.append("|---|---:|---:|---:|---:|")
+        for key, label in (
+            ("two_point_chosen", "2-point, disambiguated"),
+            ("two_point_oracle", "2-point, oracle candidate"),
+            ("two_point_worst", "2-point, worst candidate"),
+            ("lm_remaining", "LM, all remaining observations"),
+            ("lm_three", "LM, three remaining observations"),
+        ):
+            stats = holdout.get(key, {})
+            lines.append(
+                f"| {label} | {stats.get('count', 0)} | "
+                f"{_format_m(stats.get('rmse_m'))} | {_format_m(stats.get('mae_m'))} | "
+                f"{_format_m(stats.get('median_m'))} |"
+            )
+        lines.append("")
+        lines.append(
+            f"Paired cases: {holdout.get('paired_cases', 0)}; "
+            f"2-point wins {holdout.get('paired_wins_two_point', 0)}, "
+            f"loses {holdout.get('paired_losses_two_point', 0)}, "
+            f"ties {holdout.get('paired_ties', 0)} "
+            f"(tie tolerance {holdout.get('tie_tolerance_m', 1.0):g} m). "
+            f"Median mirror spread {_format_m(holdout.get('spread_median_m'))}, "
+            f"median baseline {_format_m(holdout.get('baseline_median_m'))}."
+        )
+    else:
+        lines.append(
+            "Not enough profiles had three or more distinct observations for a "
+            "held-out comparison. Collect more windows or more common profiles."
+        )
+    lines.append("")
+    if association:
+        lines.append("## Association")
+        lines.append("")
+        lines.append("| metric | value |")
+        lines.append("|---|---|")
+        lines.append(f"| two-device pairs | {association.get('pairs', 0)} |")
+        lines.append(
+            f"| profiles with a pair | {association.get('paired_profiles', 0)} |"
+        )
+        lines.append(
+            f"| profiles on one client only | {association.get('single_client_profiles', 0)} |"
+        )
+        lines.append(f"| windows | {association.get('windows', 0)} |")
+        clock_offset = association.get("max_clock_offset_ms")
+        lines.append(
+            "| max observed clock offset | "
+            + (f"{clock_offset:.0f} ms" if clock_offset is not None else "n/a")
+            + " |"
+        )
+        lines.append("")
     lines.append("## Profile distance ranges")
     lines.append("")
     lines.append("| profile | observations | min | max | entry | exit |")
@@ -907,25 +1629,34 @@ def analyze_outputs(
     rows: int,
     anonymize: bool,
     include_names: bool,
+    max_time_delta_ms: int = DEFAULT_ASSOCIATION_WINDOW_MS,
+    disambiguation: str = "auto",
+    bounds: tuple[float, float, float, float] | None = None,
+    prior: tuple[float, float] | None = None,
 ) -> dict[str, Any]:
     raw_dir = out_dir / "raw"
     if not raw_dir.is_dir():
         raise FileNotFoundError(f"raw directory not found: {raw_dir}")
-    order: dict[str, int] = {}
+    manifest: dict[str, Any] = {}
     manifest_path = out_dir / "manifest.json"
     if manifest_path.is_file():
         try:
-            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-            for entry in manifest.get("runs", []):
-                run_id = entry.get("runId")
-                sequence = entry.get("sequence")
-                if isinstance(run_id, str) and isinstance(sequence, int):
-                    order[run_id] = sequence
+            loaded = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                manifest = loaded
         except (OSError, ValueError):
-            order = {}
-    snapshots = _read_raw_sessions(raw_dir, first_n, columns, rows, order)
+            manifest = {}
+    metadata, order = _manifest_metadata(manifest)
+    snapshots = _read_raw_sessions(raw_dir, first_n, columns, rows, order, metadata)
     if not snapshots:
         raise ValueError(f"no parseable sessions in {raw_dir}")
+
+    nested = any(path.parent != raw_dir for path in raw_dir.rglob("*.jsonl"))
+    mode = (
+        "two-device"
+        if manifest.get("mode") == "two-device"
+        else ("multi-device" if nested else "single-device")
+    )
 
     settings = RunSettings(
         first_n=first_n,
@@ -962,6 +1693,54 @@ def analyze_outputs(
     _write_observations(observations_path, snapshots, settings)
     triangulation = _write_triangulation(triangulation_path, snapshots, settings)
 
+    pairs = pair_observations(
+        snapshots,
+        max_time_delta_ms=max_time_delta_ms,
+        require_cross_device=mode != "single-device",
+    )
+    if mode == "single-device":
+        two_results = two_point_snapshots(
+            snapshots, bounds=bounds, prior=prior, method=disambiguation
+        )
+    else:
+        two_results = two_point_pairs(
+            pairs, bounds=bounds, prior=prior, method=disambiguation
+        )
+    holdout_method = "fuzzed" if disambiguation == "heldout" else disambiguation
+    holdout_cases = evaluate_holdout(
+        snapshots,
+        disambiguation=holdout_method,
+        max_time_delta_ms=max_time_delta_ms,
+        bounds=bounds,
+        prior=prior,
+    )
+    holdout_summary = summarize_holdout(holdout_cases)
+    two_point_rows = _two_point_rows(two_results, labels, anonymize)
+    holdout_rows = _holdout_rows(holdout_cases, labels, anonymize)
+    _write_two_point(out_dir / "two_point.csv", two_point_rows)
+    _write_holdout(out_dir / "holdout.csv", holdout_rows)
+
+    paired_profiles = {pair.profile_key for pair in pairs}
+    all_profiles = {
+        observation.profile_key
+        for snapshot in snapshots
+        for observation in snapshot.observations
+    }
+    clock_offsets = []
+    for entry in metadata.values():
+        value = entry.get("clockSkewMs")
+        if isinstance(value, (int, float)):
+            clock_offsets.append(abs(float(value)))
+    association = {
+        "pairs": len(pairs),
+        "paired_profiles": len(paired_profiles),
+        "single_client_profiles": len(all_profiles - paired_profiles),
+        "windows": len(
+            {snapshot.window_id for snapshot in snapshots if snapshot.window_id}
+        ),
+        "max_clock_offset_ms": max(clock_offsets) if clock_offsets else None,
+    }
+
     overlaps = [
         run["overlap_previous"]
         for run in summary["runs"]
@@ -982,17 +1761,37 @@ def analyze_outputs(
             1 for value in residuals if value <= 150.0
         ),
         "triangulation_median_residual_m": _median_or_none(residuals),
+        "two_point_pairs": len(two_point_rows),
+        "two_point_ambiguous": sum(
+            1 for row in two_point_rows if row.get("disambiguation") == "ambiguous"
+        ),
+        "two_point_median_spread_m": _median_or_none(
+            [row["spread_m"] for row in two_point_rows]
+        ),
+        "holdout_cases": holdout_summary.get("cases", 0),
+        "holdout_two_point_mae_m": holdout_summary.get("two_point_chosen", {}).get(
+            "mae_m"
+        ),
+        "holdout_lm_mae_m": holdout_summary.get("lm_remaining", {}).get("mae_m"),
     }
     summary_json = {
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "source": str(out_dir),
+        "mode": mode,
+        "devices": manifest.get("devices", []),
         "settings": asdict(settings),
         "unique_profiles": summary["unique_profiles"],
         "aggregate": aggregate,
+        "association": association,
         "runs": summary["runs"],
         "thresholds": summary["thresholds"],
         "profiles": profiles_out,
         "triangulation": triangulation,
+        "two_point": two_point_rows,
+        "holdout": {
+            "summary": holdout_summary,
+            "cases": holdout_rows,
+        },
     }
     (out_dir / "summary.json").write_text(
         json.dumps(summary_json, indent=2, ensure_ascii=False) + "\n",
@@ -1005,13 +1804,20 @@ def analyze_outputs(
         triangulation,
         settings,
         out_dir,
+        two_point=two_point_rows,
+        holdout=holdout_summary,
+        association=association,
+        mode=mode,
     )
     print(
-        f"Analyzed {len(snapshots)} runs, {summary['unique_profiles']} unique profiles"
+        f"Analyzed {len(snapshots)} runs, {summary['unique_profiles']} unique profiles, "
+        f"{len(two_point_rows)} two-point pairs, {len(holdout_cases)} held-out cases"
     )
     print(f"  {out_dir / 'summary.json'}")
     print(f"  {out_dir / 'observations.csv'}")
     print(f"  {out_dir / 'triangulation.csv'}")
+    print(f"  {out_dir / 'two_point.csv'}")
+    print(f"  {out_dir / 'holdout.csv'}")
     print(f"  {out_dir / 'report.md'}")
     return summary_json
 
@@ -1094,9 +1900,94 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--skip-analyze", action="store_true")
     run.add_argument("--dry-run", action="store_true")
 
+    pair = subparsers.add_parser(
+        "run-pair",
+        help="drive two clients on shared coordinate windows and capture both sessions",
+    )
+    pair.add_argument("--serial-a", required=True, help="adb serial for client A")
+    pair.add_argument("--serial-b", required=True, help="adb serial for client B")
+    pair.add_argument("--package-a", default=DEFAULT_PACKAGE)
+    pair.add_argument("--package-b", default=DEFAULT_PACKAGE)
+    pair.add_argument("--manager-package-a", default=DEFAULT_MANAGER_PACKAGE)
+    pair.add_argument("--manager-package-b", default=DEFAULT_MANAGER_PACKAGE)
+    pair.add_argument("--device-id-a", default="a", help="stable label for client A")
+    pair.add_argument("--device-id-b", default="b", help="stable label for client B")
+    pair.add_argument(
+        "--center",
+        type=parse_center,
+        default=None,
+        help="midpoint lat,lon (required unless --pairs is used)",
+    )
+    pair.add_argument(
+        "--baselines",
+        default="0.01",
+        help="comma-separated baseline lengths in degrees (default 0.01)",
+    )
+    pair.add_argument(
+        "--axis",
+        choices=("lat", "lon"),
+        default="lon",
+        help="axis along which the two clients are separated",
+    )
+    pair.add_argument(
+        "--repeat",
+        type=int,
+        default=1,
+        help="repeat each baseline N times (default 1)",
+    )
+    pair.add_argument(
+        "--pairs",
+        default=None,
+        help="explicit 'label:latA,lonA:latB,lonB;...' windows (overrides --center/--baselines)",
+    )
+    pair.add_argument("--out", default=None, help="output directory")
+    pair.add_argument("--first-n", type=int, default=24)
+    pair.add_argument("--columns", type=int, default=3)
+    pair.add_argument("--rows", type=int, default=3)
+    pair.add_argument("--include-names", action="store_true")
+    pair.add_argument("--no-anonymize", action="store_true")
+    pair.add_argument("--settle", type=int, default=5)
+    pair.add_argument("--throttle", type=int, default=30)
+    pair.add_argument("--stable-seconds", type=int, default=6)
+    pair.add_argument("--min-events", type=int, default=4)
+    pair.add_argument("--max-wait", type=int, default=75)
+    pair.add_argument("--launch-timeout", type=int, default=45)
+    pair.add_argument("--no-dismiss-dialogs", action="store_true")
+    pair.add_argument("--ui-dump", action="store_true")
+    pair.add_argument("--screenshots", action="store_true")
+    pair.add_argument("--keep-marker", action="store_true")
+    pair.add_argument("--skip-analyze", action="store_true")
+    pair.add_argument("--dry-run", action="store_true")
+    pair.add_argument(
+        "--max-time-delta",
+        type=float,
+        default=DEFAULT_ASSOCIATION_WINDOW_MS / 1000.0,
+        help="fallback timestamp tolerance in seconds when window IDs are absent",
+    )
+    pair.add_argument(
+        "--disambiguation",
+        choices=("auto", "fuzzed", "bounds", "prior", "heldout"),
+        default="auto",
+    )
+    pair.add_argument("--bounds", type=parse_bounds, default=None)
+    pair.add_argument("--prior", type=parse_center, default=None)
+
     analyze = subparsers.add_parser("analyze", help="analyze existing raw sessions")
     add_common(analyze, require_serial=False)
     analyze.add_argument("--dry-run", action="store_true")
+    analyze.add_argument(
+        "--max-time-delta",
+        type=float,
+        default=DEFAULT_ASSOCIATION_WINDOW_MS / 1000.0,
+        help="fallback timestamp tolerance in seconds when window IDs are absent",
+    )
+    analyze.add_argument(
+        "--disambiguation",
+        choices=("auto", "fuzzed", "bounds", "prior", "heldout"),
+        default="auto",
+    )
+    analyze.add_argument("--bounds", type=parse_bounds, default=None)
+    analyze.add_argument("--prior", type=parse_center, default=None)
 
     cleanup = subparsers.add_parser(
         "cleanup", help="remove lab marker and forced location"
@@ -1117,6 +2008,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.out = str(out_dir)
         run_sequence(args)
         return 0
+    if args.command == "run-pair":
+        out_dir = Path(args.out) if args.out else Path("tmp-grid-lab") / utc_stamp()
+        args.out = str(out_dir)
+        run_pair_sequence(args)
+        return 0
     if args.command == "analyze":
         out_dir = Path(args.out) if args.out else Path("tmp-grid-lab")
         analyze_outputs(
@@ -1126,6 +2022,10 @@ def main(argv: Sequence[str] | None = None) -> int:
             rows=args.rows,
             anonymize=not args.no_anonymize,
             include_names=args.include_names,
+            max_time_delta_ms=int(args.max_time_delta * 1000),
+            disambiguation=args.disambiguation,
+            bounds=args.bounds,
+            prior=args.prior,
         )
         return 0
     if args.command == "cleanup":
