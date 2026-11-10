@@ -1,11 +1,14 @@
 # Two-client triangulation (lab)
 
-Status: **real two-client run completed on the A2 Lite Alloy + patched emulator.**
-The P30 cannot host the lab module on 194910 (PairIP SIGSEGV); the 26.20.0 /
-187695 fallback is PairIP-blocked too (§10), and the Razr was offline. This
-document records the method, the solver, the real run metrics, the mirror
-ambiguity, the synthetic control, the device state and the exact limits. The real
-metric is held-out prediction consistency, not absolute accuracy.
+Status: **two real two-client runs completed on the A2 Lite Alloy + patched
+emulator** (run 2 collinear; run 3 non-collinear with a clean, non-circular
+disambiguation metric). Run 3 resolves the mirror geometrically, but the chosen
+side is not reliable with real rounded distances, and the 2-point model does not
+beat LM. The P30 cannot host the lab module on 194910 (PairIP SIGSEGV); 26.20.0 /
+187695 is PairIP-blocked too (§10–§11), and the Razr was offline. This document
+records the method, the solver, the real run metrics, the mirror ambiguity, the
+synthetic control, the device state and the exact limits. The real metric is
+held-out prediction consistency, not absolute accuracy.
 
 **Related:** [Grid distance mapping](grid-distance-mapping.md),
 [vision.md](../vision.md), [ADR 0002](../adr/0002-settings-hook-truthfulness.md)
@@ -371,8 +374,10 @@ Grindr distances are rounded/fuzzed, so the real errors above are larger.
    `libpairipcore.so` (SIGSEGV), the documented PairIP limit. The 26.20.0 /
    187695 fallback was tested on 2026-11-10: Play serves it (minSdk 26 with an
    SDK 29 profile), but the clone crashes in the same PairIP native path (§10).
-   The Razr builds (26.16.1 / 179451 and 26.19.0 / 185656) have `minSdk=32`;
-   the P30 runs Android 10 (API 29) and cannot install them.
+   The LSPatch `--injectdex` experiment kept the real DEX in the wrapper, but
+   the loader still extracts `origin.apk` and rewrites `sourceDir`, so the crash
+   is unchanged (§11). The Razr builds (26.16.1 / 179451 and 26.19.0 / 185656)
+   have `minSdk=32`; the P30 runs Android 10 (API 29) and cannot install them.
 2. **Razr 50 Ultra**: offline; not repatched with the latest `assembleEmbedDebug`
    and `-l 1` in this session.
 3. **Real second phone**: the second client is the emulator, a virtual fallback,
@@ -380,10 +385,12 @@ Grindr distances are rounded/fuzzed, so the real errors above are larger.
 4. **Fuzzed-coordinate disambiguation**: the server omitted `fuzzedLat/fuzzedLon`
    in all real `ProfileItemData` events, and map bounds did not separate the
    mirror candidates. The chosen side is therefore unresolved.
-5. **Non-collinear disambiguation**: all windows moved only longitude, so the
-   observers were collinear and the third-observation criterion could not
-   separate the mirror candidates (748/748 ambiguous). A north/south or diagonal
-   window is required.
+5. **Non-collinear disambiguation**: run 2 moved only longitude, so the
+   observers were collinear and all 748 third-observation cases were ambiguous.
+   Run 3 added east/north/diagonal pairs plus off-baseline disambiguation
+   windows: the mirror is now resolved geometrically (91/97), but the chosen
+   side is not reliable with ~200 m distance noise against a ~417 m mirror
+   separation (§11). Non-collinearity is necessary, not sufficient.
 6. **Ground truth**: none. The held-out metric is prediction consistency, not
    absolute accuracy.
 7. **Server-enforced ranking**: first-N composition, boosted/roaming profiles
@@ -394,13 +401,14 @@ Grindr distances are rounded/fuzzed, so the real errors above are larger.
 
 ## 8. Next steps
 
-- The 26.20.0 / 187695 APK is now available and Play-served, but its clone is
-  PairIP-blocked like 194910 (§10). To repeat the run on two physical phones,
-  either solve the PairIP/LSPatch blocker (LSPatch in-place or package-name
-  control) or bring the Razr online with its working clone.
-- Add a reliable independent disambiguator: a third observation **off the
-  baseline** (north/south or diagonal window) used only for disambiguation, a
-  prior from a previous window, or a server fuzzed point when present.
+- Run 3 shows the mirror is resolvable geometrically but the side choice is
+  noise-limited. Next: a **conservative side choice** (force a side only when
+  the third-observation separation exceeds the measured noise floor), more
+  common profiles, and independent disambiguators (fuzzed point, bounds,
+  prior) kept separate from scoring.
+- To repeat the run on two physical phones, either solve the PairIP/LSPatch
+  blocker (loader rewrite of `sourceDir`, package-name control, VM init RE) or
+  bring the Razr online with its working clone.
 - Keep the shortest baseline (0.005°) for pair yield; the 0.01°/0.02° baselines
   did not produce usable two-circle geometry with these rounded distances.
 - Use a position metric with ground truth if available; otherwise report the
@@ -463,9 +471,11 @@ their unit tests and builds passed.
 
 **Consequence for the two-client lab:** the P30 remains unavailable as a second
 physical client on both 194910 and 187695. The A2 Lite + patched emulator pair
-remains the working configuration. The next PairIP test is LSPatch **in-place**
-(keep the app DEX in the wrapper so `sourceDir` still has `classes*.dex`), then
-a package-name control; see the phase-2 report for the full next-step list.
+remains the working configuration. LSPatch **in-place** was tested in §11: it
+keeps the DEX in the wrapper but the loader still rewrites `sourceDir` to the
+extracted `origin.apk`, so the crash is unchanged. Next is a loader rewrite (or
+a package-name control), then VM init RE; see the phase-2 report for the full
+next-step list.
 
 ### Integration verification
 
@@ -475,5 +485,54 @@ nothing was pushed. On the integration branch:
 - Python lab tests: **42/42 OK**.
 - `:app:testMorpheDebugUnitTest`: OK (`PairIpStaticDecryptTest` 9/9,
   `PlayGrindrDownloadStepTargetTest` 4/4).
+- `assembleMorpheDebug`, `assembleEmbedDebug`, `assembleAlloyDebug`: OK.
+- `scripts/validate_mapping_packs.py`: PASS (tip 194910 has a pack).
+
+## 11. 2026-11-10 round 2 — non-collinear run 3 and LSPatch in-place
+
+Two more parallel tracks: a non-collinear capture with a clean disambiguation
+metric, and an LSPatch `--injectdex` experiment on the P30. Merged order:
+**Track C, then Track D**.
+
+### Track C — non-collinear run 3
+
+- 10 windows (east/north/diagonal pairs ×2, `disamb-n/s`, `holdout-sw/ne`),
+  20 device runs, 12 min; 540 unique profiles, 72 with a two-device pair.
+- 298 profile/window pairs: **233 `ok` (78%)**, 65 `no_intersection`; median
+  baseline 556 m, median mirror spread 501.6 m.
+- Clean metric (`evaluate_clean_holdout`): the 2-point pair, the disambiguation
+  observation and the scored observation are three different observations.
+  98 cases / 34 profiles: **91 disambiguated (93%)**, 6 ambiguous, 1
+  `no_intersection`.
+- 2-point chosen: MAE **456.5 m**; LM: **454.5 m**; 44 wins / 43 losses / 4 ties.
+  Oracle 345.5 m, worst 569.5 m. The chosen side is ~50/50 (49 oracle, 42 worst);
+  two independent third observations agree 43 times and disagree 47.
+- Conclusion: non-collinearity **resolves the mirror geometrically** (0/748 in
+  run 2 → 91/97), but the side choice is **not reliable** with Grindr's rounded
+  distances (~200 m inconsistency vs ~417 m separation). The 2-point model does
+  **not beat LM** on distance or on a verifiable position. Detailed report:
+  [noncollinear-run3.md](noncollinear-run3.md).
+
+### Track D — LSPatch `--injectdex` on 187695
+
+- Lab-only `injectDex` flag (default `false`) added through `PatchBackend` →
+  `MorpheOrchestrator` → `PatchApkStep` → `Installation.installLabBundleAsClone`.
+  `--injectdex` keeps the real DEX in the wrapper (`classes.dex`…`classes11.dex`).
+- But LSPatch still writes `assets/lspatch/origin.apk`, extracts it to
+  `cache/lspatch/origin/` and points `sourceDir` at that copy before loading
+  PairIP. The clone crash is **unchanged**: `libpairipcore.so`, PC `0x315e4`,
+  map offset `0x140d000`, same fault/registers as the control without
+  `--injectdex`. The phase-2 hypothesis ("the VM reads the DEX from
+  `sourceDir`") is neither confirmed nor refuted: this experiment does not
+  change what `sourceDir` points to.
+- `--injectdex` also shadows the loader's Kotlin (`kotlin.Unit`, `Intrinsics`)
+  with Grindr's R8 classes, breaking the Vector bootstrap before `SigBypass`.
+  Product default remains `false`; do not expose it in the UI. Details:
+  [lspatch-inplace.md](lspatch-inplace.md).
+
+### Integration verification
+
+- Python lab tests: **49/49 OK**.
+- `:app:testMorpheDebugUnitTest`: OK (PairIp 9/9, Play 4/4).
 - `assembleMorpheDebug`, `assembleEmbedDebug`, `assembleAlloyDebug`: OK.
 - `scripts/validate_mapping_packs.py`: PASS (tip 194910 has a pack).
