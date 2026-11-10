@@ -214,9 +214,10 @@ python tools/lab/grid_distance_mapping.py run-pair \
   --out tmp-grid-lab/two-client-run2
 ```
 
-Dataset: 9 windows (3 baselines × 3 repeats), 18 device runs, **439 unique
-profiles**, 36 profiles with a two-device pair, 403 profiles seen by one client
-only. The location spoofing was confirmed from the raw `forced` field:
+Dataset: `tmp-grid-lab/two-client-run2` (local, git-ignored, not committed):
+9 windows (3 baselines × 3 repeats), 18 device runs, **439 unique profiles**,
+36 profiles with a two-device pair, 403 profiles seen by one client only. The
+location spoofing was confirmed from the raw `forced` field:
 
 | client | forced coordinates (window A/B) |
 |---|---|
