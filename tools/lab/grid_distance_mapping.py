@@ -235,6 +235,15 @@ class GridLab:
     def enable(self) -> None:
         self.device.mkdir(self.root)
         self.device.write_text(f"{self.root}/enabled", "")
+        # Android 16 external storage can keep shell-created files unreadable
+        # by the host app. The lab is local-only, so relax permissions on the
+        # marker directory. Failures are harmless on older devices.
+        parent = os.path.dirname(self.root)
+        self.device.shell(
+            f"chmod 777 '{parent}' '{self.root}' 2>/dev/null; "
+            f"chmod 666 '{self.root}/enabled' 2>/dev/null",
+            check=False,
+        )
 
     def disable(self) -> None:
         self.device.remove(f"{self.root}/enabled")
@@ -244,6 +253,9 @@ class GridLab:
 
     def write_request(self, request: dict[str, Any]) -> None:
         self.device.write_text(f"{self.root}/request.json", json.dumps(request))
+        self.device.shell(
+            f"chmod 666 '{self.root}/request.json' 2>/dev/null", check=False
+        )
 
     def session_path(self, run_id: str) -> str:
         return f"{self.root}/session-{run_id}.jsonl"
@@ -281,6 +293,12 @@ class GridLab:
 
     def set_location(self, lat: float, lon: float) -> None:
         self.device.write_text(self.location_file, f"{lat},{lon}")
+        manager_dir = os.path.dirname(self.location_file)
+        self.device.shell(
+            f"chmod 777 '{manager_dir}' 2>/dev/null; "
+            f"chmod 666 '{self.location_file}' 2>/dev/null",
+            check=False,
+        )
 
     def read_location(self) -> str | None:
         return self.device.read_text(self.location_file)
@@ -290,6 +308,9 @@ class GridLab:
             self.device.remove(self.location_file)
         else:
             self.device.write_text(self.location_file, original)
+            self.device.shell(
+                f"chmod 666 '{self.location_file}' 2>/dev/null", check=False
+            )
 
     def wait_for_stable(
         self,
