@@ -96,9 +96,11 @@ hashed keys.
 - Clone: `com.grindrapp.android.plus`, Grindr `26.16.1` / `179451`, LSPatch `-l 1`.
 - Manager: `dev.fatter.gpp.morphe` (debug build).
 - The module is embedded by LSPatch; after a module change the clone must be
-  re-patched/reinstalled. The Razr clone was reinstalled during this work, but the
-  device went offline before the login/data run; the dataset below is from the
-  A2 Lite Alloy (same Grindr `26.16.1` / `179451`).
+  re-patched/reinstalled. The Razr clone was reinstalled during this work with the
+  first lab build, but the device went offline before the login/data run; the
+  dataset below is from the A2 Lite Alloy (same Grindr `26.16.1` / `179451`).
+  Repatch with the latest `:app:assembleEmbedDebug` output before collecting data
+  on Razr.
 - Re-run on Razr when it is online and logged in:
 
 ```bash
@@ -109,6 +111,19 @@ python tools/lab/grid_distance_mapping.py run \
   --center 45.4642,9.1900 --step 0.01 --pattern 5point \
   --settle 5 --throttle 30 --out tmp-grid-lab/razr-26161
 ```
+
+Repatch outline (same signature, so data/login is preserved):
+
+1. Pull the installed split APKs from `adb shell pm path com.grindrapp.android.plus`.
+2. Extract `assets/lspatch/origin.apk` from each patched APK (7-Zip; Python
+   `zipfile` rejects the overlapped entries).
+3. Build `:app:assembleEmbedDebug` and use
+   `app/build/outputs/apk/embed/debug/gpp_v*-embed-debug.apk` as the `-m` module.
+4. Run the pinned `app/build/lspatch_temp/lspatch-v1.2.jar` with `-l 1 -f -v -m`
+   and the Manager keystore (`cache/keystore.jks`, BKS on device; convert to
+   PKCS12 for the host JDK). Do not use `-l 2`.
+5. `adb install-multiple -r` the patched base + splits, then log in with the lab
+   account. Raw captures and credentials stay local.
 
 ### A2 Lite (rooted Vector/Alloy)
 
