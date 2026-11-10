@@ -182,7 +182,7 @@ the full two-device analysis pipeline.
 |---|---|---|
 | Mi A2 Lite (Android 15, Magisk + Vector) | stock Grindr 26.16.1 / 179451, lab account restored | Alloy `dev.fatter.gpp.alloy` 5.0.0-dev-e9c103c installed; `GridLab active (hooks=8)` verified with the marker |
 | Razr 50 Ultra | **offline**, not attached to adb | not repatched/verified in this session |
-| Huawei P30 Pro (Android 10, rootless + Shizuku 13.6.0) | stock auto-updated to 26.23.0 / 194910 during the session | Morphe `dev.fatter.gpp.morphe` 5.0.0-dev-ff74cfd installed; the generated clone was 194910 and was **uninstalled** because that rootless clone is PairIP-blocked |
+| Huawei P30 Pro (Android 10, rootless + Shizuku 13.6.0) | stock auto-updated to 26.23.0 / 194910 during the session; the existing stock account was logged out with explicit user approval and is not recoverable without its credentials | Morphe `dev.fatter.gpp.morphe` 5.0.0-dev-ff74cfd installed; the generated clone was 194910 and was **uninstalled** because that rootless clone is PairIP-blocked; signup reached phone verification and is incomplete |
 | Emulator `emulator-5554` | fallback/control only; stock data cleared for the signup attempt | clone present, not used for the experiment |
 
 The A2 Lite Alloy module was verified with a marker-only activation and a
@@ -191,22 +191,26 @@ added or claimed.
 
 ### Account provisioning blocker
 
-The requested **new fictitious account** could not be created without bypassing
+The requested **new fictitious account** could not be completed without bypassing
 server-enforced controls:
 
 - A2 Lite stock signup reached the create-account call and returned
   `FailedInvalidCaptchaToken` / HTTP 403 (`FailedCreateAccountServerForbidden`).
 - The emulator signup reached the Play Integrity token request but did not
   complete account creation.
-- The existing lab account was restored on the A2 Lite after the attempt and
-  was **not** used for the two-client experiment.
+- After the P30 logout was explicitly approved, signup on the non-rooted P30
+  passed the earlier captcha/403 stage and reached **phone verification**
+  ("Verifica il tuo account"). No phone number was available; no SMS or
+  verification bypass was attempted. The signup is incomplete.
+- The existing lab account was restored on the A2 Lite after the first attempt
+  and was **not** used for the two-client experiment.
 - No captcha, Play Integrity, role/header or paywall bypass was attempted.
 
-The P30 stock account is an existing unknown account; it was not logged out. The
-P30 stock auto-update to 194910 also means the rootless 194910 clone is not a
-valid target for this test (native PairIP SIGSEGV). The P30 cannot install the
-26.16.1 APK used on the A2 Lite because that APK has `minSdk=32` while the P30
-runs Android 10 (API 29).
+The P30 stock account was logged out with explicit user approval and cannot be
+restored without its credentials. The P30 stock auto-update to 194910 also means
+the rootless 194910 clone is not a valid target for this test (native PairIP
+SIGSEGV). The P30 cannot install the 26.16.1 APK used on the A2 Lite because
+that APK has `minSdk=32` while the P30 runs Android 10 (API 29).
 
 ## 5. Synthetic validation
 
@@ -243,30 +247,36 @@ held-out cases via `bounds`, with 0.018 m MAE. This is the intended reading:
 
 ## 6. What was not possible, and why
 
-1. **Real two-client capture**: no new account; signup is blocked by
-   captcha/403 and Play Integrity. Using the existing lab account would violate
-   the "new account" requirement.
-2. **Simultaneous same-account sessions**: not tested, because there is no new
+1. **Real two-client capture**: no verified new account. A2 Lite signup is
+   blocked by captcha/403; the emulator is blocked by Play Integrity; the P30
+   signup reached phone verification and no number was available. Using the
+   existing lab account would violate the "new account" requirement.
+2. **Phone verification**: not bypassed. A dedicated number (or a pre-verified
+   account) is required.
+3. **Simultaneous same-account sessions**: not tested, because there is no new
    account. Grindr may reject or displace one session; this must be verified
    before claiming coordination.
-3. **Razr 50 Ultra**: offline; the clone was not repatched with the latest
+4. **Razr 50 Ultra**: offline; the clone was not repatched with the latest
    `assembleEmbedDebug` and `-l 1`.
-4. **P30 as second client**: stock auto-updated to 194910; the rootless 194910
+5. **P30 as second client**: stock auto-updated to 194910; the rootless 194910
    clone is PairIP-blocked. A 26.20.0/187695 APK was not available locally, and
    the 26.16.1 APK is not installable on Android 10.
-5. **Ground truth**: none. The held-out metric is prediction consistency, not
+6. **Ground truth**: none. The held-out metric is prediction consistency, not
    absolute accuracy.
-6. **Server-enforced ranking**: first-N composition, boosted/roaming profiles
+7. **Server-enforced ranking**: first-N composition, boosted/roaming profiles
    and hidden distances are observed, not controlled. No bypass was attempted.
 
 ## 7. Next steps (need a decision)
 
 To complete the real experiment, one of these is required:
 
-- provide a new lab account (email + password) that can pass Grindr signup; or
-- approve logging out the existing unknown P30 account and creating the new
-  account on that non-rooted device; or
+- provide a dedicated phone number for the P30 phone-verification step (the
+  code must be relayed locally; no SMS bypass); or
+- provide a new lab account that is already verified; or
 - approve a different account-provisioning path.
+
+The P30 stock is currently at the phone-verification screen for the pending
+signup. Do not tap "INVIA CODICE" without a dedicated number.
 
 Once an account exists, the intended run is:
 
