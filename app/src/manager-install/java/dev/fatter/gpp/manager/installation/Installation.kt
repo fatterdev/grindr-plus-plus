@@ -99,6 +99,7 @@ class Installation(
     suspend fun installLabBundleAsClone(
         sourceBundle: File,
         sourceMod: File,
+        injectDex: Boolean = false,
         print: Print,
     ) = performOperation(
         steps = listOf(
@@ -120,6 +121,7 @@ class Installation(
                 keyStoreUtils.keyStore,
                 mapsApiKey,
                 embedLSPatch = true,
+                injectDex = injectDex,
             ),
             installStep,
         ),

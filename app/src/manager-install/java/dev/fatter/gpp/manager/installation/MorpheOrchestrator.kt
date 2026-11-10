@@ -35,6 +35,7 @@ class MorpheOrchestrator(
         keyPassword: String = LSPatchIntegratedBackend.DEFAULT_KEY_PASSWORD,
         customMapsApiKey: String? = null,
         embedModule: Boolean = true,
+        injectDex: Boolean = false,
         print: Print,
         cleanOutput: Boolean = true,
     ): List<File> {
@@ -63,6 +64,7 @@ class MorpheOrchestrator(
             keyPassword = keyPassword,
             customMapsApiKey = customMapsApiKey,
             embedModule = embedModule,
+            injectDex = injectDex,
             print = print,
         )
 
@@ -87,6 +89,7 @@ class MorpheOrchestrator(
         keyPassword: String = LSPatchIntegratedBackend.DEFAULT_KEY_PASSWORD,
         customMapsApiKey: String? = null,
         embedModule: Boolean = true,
+        injectDex: Boolean = false,
         print: Print,
         cleanOutput: Boolean = true,
     ): List<File> = patchForInstall(
@@ -100,6 +103,7 @@ class MorpheOrchestrator(
         keyPassword = keyPassword,
         customMapsApiKey = customMapsApiKey,
         embedModule = embedModule,
+        injectDex = injectDex,
         print = print,
         cleanOutput = cleanOutput,
     )

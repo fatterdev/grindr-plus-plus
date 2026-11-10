@@ -24,7 +24,10 @@ import kotlinx.coroutines.launch
  *   adb shell am start -n dev.fatter.gpp.morphe/dev.fatter.gpp.manager.lab.LabCloneActivity \
  *     --es bundle /data/data/dev.fatter.gpp.morphe/files/lab-gplay/gplay-187695.zip \
  *     --es mod /data/data/dev.fatter.gpp.morphe/files/lab-gplay/embed-debug.apk \
- *     --es label gplay-187695
+ *     --es label gplay-187695 [--ez inject_dex true]
+ *
+ * `inject_dex` adds LSPatch `--injectdex` (original DEX kept in the wrapper APK);
+ * lab-only, product installs leave it false.
  */
 class LabCloneActivity : Activity() {
 
@@ -42,6 +45,7 @@ class LabCloneActivity : Activity() {
         }
 
         val label = intent.getStringExtra(EXTRA_LABEL) ?: "lab-clone"
+        val injectDex = intent.getBooleanExtra(EXTRA_INJECT_DEX, false)
         val outDir = (getExternalFilesDir(null) ?: filesDir).let { File(it, "lab-gplay") }
         outDir.mkdirs()
         val logFile = File(outDir, "$label-clone.log")
@@ -56,7 +60,8 @@ class LabCloneActivity : Activity() {
         val mod = File(modPath)
         print(
             "CLONE_START bundle=${bundle.absolutePath} (${bundle.length()}B) " +
-                "mod=${mod.absolutePath} (${mod.length()}B) package=${Installation.PRODUCT_CLONE_PACKAGE}"
+                "mod=${mod.absolutePath} (${mod.length()}B) " +
+                "package=${Installation.PRODUCT_CLONE_PACKAGE} injectDex=$injectDex"
         )
 
         scope.launch {
@@ -66,7 +71,7 @@ class LabCloneActivity : Activity() {
                     version = label,
                     modUrl = "",
                     mapsApiKey = null,
-                ).installLabBundleAsClone(bundle, mod, print)
+                ).installLabBundleAsClone(bundle, mod, injectDex = injectDex, print = print)
                 true
             } catch (t: Throwable) {
                 print("CLONE_EXCEPTION ${t.javaClass.name}: ${t.message}")
@@ -87,5 +92,6 @@ class LabCloneActivity : Activity() {
         const val EXTRA_BUNDLE = "bundle"
         const val EXTRA_MOD = "mod"
         const val EXTRA_LABEL = "label"
+        const val EXTRA_INJECT_DEX = "inject_dex"
     }
 }
