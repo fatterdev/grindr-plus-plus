@@ -180,7 +180,7 @@ the full two-device analysis pipeline.
 
 | device | state | lab delivery |
 |---|---|---|
-| Mi A2 Lite (Android 15, Magisk + Vector) | stock Grindr 26.16.1 / 179451, lab account restored | Alloy `dev.fatter.gpp.alloy` 5.0.0-dev-ff74cfd installed; `GridLab active (hooks=8)` verified with the marker |
+| Mi A2 Lite (Android 15, Magisk + Vector) | stock Grindr 26.16.1 / 179451, lab account restored | Alloy `dev.fatter.gpp.alloy` 5.0.0-dev-e9c103c installed; `GridLab active (hooks=8)` verified with the marker |
 | Razr 50 Ultra | **offline**, not attached to adb | not repatched/verified in this session |
 | Huawei P30 Pro (Android 10, rootless + Shizuku 13.6.0) | stock auto-updated to 26.23.0 / 194910 during the session | Morphe `dev.fatter.gpp.morphe` 5.0.0-dev-ff74cfd installed; the generated clone was 194910 and was **uninstalled** because that rootless clone is PairIP-blocked |
 | Emulator `emulator-5554` | fallback/control only; stock data cleared for the signup attempt | clone present, not used for the experiment |
