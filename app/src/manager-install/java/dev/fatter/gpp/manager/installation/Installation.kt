@@ -88,6 +88,45 @@ class Installation(
         print = print,
     )
 
+    /**
+     * LAB ONLY — build the Grindr++ clone from an already downloaded Play bundle
+     * (e.g. a pinned older versionCode served by Play) instead of exporting the
+     * installed stock host. Not referenced by any product flow.
+     *
+     * Mirrors [createOrUpdateGrindrPlus] after the bundle is available:
+     * extract → clone → icon → Morphe B → sign → LSPatch embed → session install.
+     */
+    suspend fun installLabBundleAsClone(
+        sourceBundle: File,
+        sourceMod: File,
+        print: Print,
+    ) = performOperation(
+        steps = listOf(
+            CheckStorageSpaceStep(folder),
+            ExtractBundleStep(sourceBundle, unzipFolder),
+            CloneGrindrStep(
+                folder = unzipFolder,
+                packageName = PRODUCT_CLONE_PACKAGE,
+                appName = PRODUCT_CLONE_LABEL,
+                debuggable = false,
+            ),
+            InjectCloneIconStep(unzipFolder),
+            ApplyMorpheBStep(unzipFolder),
+            SignClonedGrindrApk(keyStoreUtils, unzipFolder),
+            PatchApkStep(
+                unzipFolder,
+                outputDir,
+                sourceMod,
+                keyStoreUtils.keyStore,
+                mapsApiKey,
+                embedLSPatch = true,
+            ),
+            installStep,
+        ),
+        operationName = "lab_clone_from_bundle",
+        print = print,
+    )
+
     /** Offline fallback: local Grindr bundle zip + local mod zip (same-package patch). */
     suspend fun installCustom(
         bundleFile: File,
