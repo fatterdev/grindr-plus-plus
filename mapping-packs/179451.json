@@ -159,6 +159,20 @@
       "kind": "class",
       "name": "com.grindrapp.android.persistence.model.serverdrivencascade.CascadeProfileUiData"
     },
+    "GridLab.PROFILE_ITEM_UI_MODEL": {
+      "kind": "class",
+      "name": "com.grindrapp.android.cascade.presentation.model.CascadeProfileItemUiModel",
+      "fingerprint": "CascadeProfileItemUiModel("
+    },
+    "GridLab.CASCADE_PROFILE_LOCATION": {
+      "kind": "class",
+      "name": "com.grindrapp.android.cascade.domain.model.CascadeProfileLocation"
+    },
+    "GridLab.PROFILE_ITEM_DATA": {
+      "kind": "class",
+      "name": "com.grindrapp.android.cascade.data.model.ProfileItemData",
+      "fingerprint": "ProfileItemData(profileId="
+    },
     "ChatIndicators.CHAT_REST_SERVICE": {
       "kind": "class",
       "name": "com.grindrapp.android.chat.data.datasource.api.service.ChatRestService"

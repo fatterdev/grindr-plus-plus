@@ -31,6 +31,7 @@ import dev.fatter.gpp.core.http.Client
 import dev.fatter.gpp.core.http.Interceptor
 import dev.fatter.gpp.core.mapping.MappingDictionary
 import dev.fatter.gpp.debug.AgentDebugLog
+import dev.fatter.gpp.lab.GridLab
 import dev.fatter.gpp.persistence.GPDatabase
 import dev.fatter.gpp.ui.DialogManager
 import dev.fatter.gpp.utils.HookManager
@@ -292,6 +293,7 @@ object GrindrPlus {
                 hookManager.cleanupAll()
             }
         }
+        runCatching { GridLab.cleanup() }
         isInitialized = false
         isMainInitialized = false
         Logger.i("cleanupForHotReload: ready for new module generation", LogSource.MODULE)
@@ -479,6 +481,7 @@ object GrindrPlus {
             AlloyDexKit.ensureInitialized(context)
         }
         hookManager.init()
+        GridLab.installIfEnabled(context)
         isMainInitialized = true
         AnonymousTelemetry.flush()
     }

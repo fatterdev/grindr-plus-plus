@@ -20,6 +20,9 @@ tmp*
 !docs/lab/**/
 !docs/lab/**/*.txt
 __pycache__/
+# Grid-distance lab raw captures (profile IDs/names; local only)
+/tmp-grid-lab/
+/tools/lab/out/
 
 # Brand WIP / attempts (public surface = masters only)
 docs/brand/**/attempts/
