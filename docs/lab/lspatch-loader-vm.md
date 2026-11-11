@@ -313,8 +313,9 @@ the runtime state (heap/class-loader/JNI environment), not in the packaged paylo
 
 ## 3. P30 test matrix
 
-All installs were done with `adb install-multiple` (no interactive PackageInstaller). The
-Manager was installed with `adb install -r`; the clone was uninstalled before the 194910 run.
+Final clone installs were done with `adb install-multiple`; the Manager's `SessionInstaller`
+opened the interactive confirmation and was not used. The Manager itself was installed with
+`adb install -r`. The clone was uninstalled before the 194910 run.
 
 | # | Build | Loader | `injectDex` | Installer | PC | Fault | Result |
 |---|---|---|---:|---|---:|---:|---|
