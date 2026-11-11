@@ -5,10 +5,12 @@ emulator** (run 2 collinear; run 3 non-collinear with a clean, non-circular
 disambiguation metric). Run 3 resolves the mirror geometrically, but the chosen
 side is not reliable with real rounded distances, and the 2-point model does not
 beat LM. The P30 cannot host the lab module on 194910 (PairIP SIGSEGV); 26.20.0 /
-187695 is PairIP-blocked too (§10–§11), and the Razr was offline. This document
-records the method, the solver, the real run metrics, the mirror ambiguity, the
-synthetic control, the device state and the exact limits. The real metric is
-held-out prediction consistency, not absolute accuracy.
+187695 is PairIP-blocked too (§10–§11). The Razr is online and its 26.16.1 clone
+starts, but login is blocked by Play Integrity/reCAPTCHA (§12), so the two-phone
+run is still pending. This document records the method, the solver, the real run
+metrics, the mirror ambiguity, the synthetic control, the device state and the
+exact limits. The real metric is held-out prediction consistency, not absolute
+accuracy.
 
 **Related:** [Grid distance mapping](grid-distance-mapping.md),
 [vision.md](../vision.md), [ADR 0002](../adr/0002-settings-hook-truthfulness.md)
@@ -187,7 +189,7 @@ the full two-device analysis pipeline.
 | Mi A2 Lite (Android 15, Magisk + Vector) | stock Grindr 26.16.1 / 179451, new lab account | Alloy `dev.fatter.gpp.alloy` 5.0.0-dev-e9c103c installed; `GridLab active (hooks=8)` verified with the marker |
 | Emulator `emulator-5554` | patched stock Grindr 26.16.1 / 179451, same account; used as the second client (virtual device) | `com.grindrapp.android` rebuilt with the local embed `5.0.0-dev-a687006` (debuggable), Manager `dev.fatter.gpp.morphe` 5.0.0-dev-a687006; `GridLab active (hooks=8)` and `run-as` pull verified |
 | Huawei P30 Pro (Android 10, rootless + Shizuku 13.6.0) | stock 26.23.0 / 194910, same account; the old stock account was logged out with explicit user approval | Manager `dev.fatter.gpp.morphe` 5.0.0-dev-a687006 installed; the 194910 rootless clone was built and installed, then **uninstalled** after `libpairipcore.so` SIGSEGV. Not a lab client. |
-| Razr 50 Ultra | **offline**, not attached to adb | not repatched/verified in this session |
+| Razr 50 Ultra (Android 16, rootless) | stock 194910 / 26.23.0; clone 26.16.1 / 179451 starts and loads the hooks | Manager `5.0.0-dev-8614e4c`; clone login blocked by Play Integrity/reCAPTCHA, so it is not yet a lab client (§12) |
 
 A new fictitious account was created on the non-rooted P30 stock and verified
 via SMS with a dedicated number; credentials stay local and are not in this
@@ -378,10 +380,12 @@ Grindr distances are rounded/fuzzed, so the real errors above are larger.
    the loader still extracts `origin.apk` and rewrites `sourceDir`, so the crash
    is unchanged (§11). The Razr builds (26.16.1 / 179451 and 26.19.0 / 185656)
    have `minSdk=32`; the P30 runs Android 10 (API 29) and cannot install them.
-2. **Razr 50 Ultra**: offline; not repatched with the latest `assembleEmbedDebug`
-   and `-l 1` in this session.
-3. **Real second phone**: the second client is the emulator, a virtual fallback,
-   not a physical phone.
+2. **Razr 50 Ultra**: now online and repatched to a 26.16.1 / 179451 clone that
+   starts and loads the hooks, but the clone cannot log in: the Play
+   Integrity-backed reCAPTCHA SDK does not produce a token (§12). The stock
+   194910 is intact; the two-phone run is not executed yet.
+3. **Real second phone**: the second client in run 2/3 is still the emulator, a
+   virtual fallback, not a physical phone.
 4. **Fuzzed-coordinate disambiguation**: the server omitted `fuzzedLat/fuzzedLon`
    in all real `ProfileItemData` events, and map bounds did not separate the
    mirror candidates. The chosen side is therefore unresolved.
@@ -406,11 +410,19 @@ Grindr distances are rounded/fuzzed, so the real errors above are larger.
   the third-observation separation exceeds the measured noise floor), more
   common profiles, and independent disambiguators (fuzzed point, bounds,
   prior) kept separate from scoring.
-- To repeat the run on two physical phones, either solve the PairIP/LSPatch
-  blocker (loader rewrite of `sourceDir`, package-name control, VM init RE) or
-  bring the Razr online with its working clone.
+- To repeat the run on two physical phones: the Razr is online but its 26.16.1
+  clone is blocked at login (Play Integrity/reCAPTCHA, §12). Fix the clone login
+  (skip the reCAPTCHA SDK call) or use a same-package patched build; then run
+  the prepared command.
+- The loader rewrite of `sourceDir` was tested and rejected (§12). The remaining
+  PairIP variables are package-name control in a secondary user, native
+  signature/APK-hash instrumentation, and a stock VM-state dump at the first
+  `executeVM`.
 - Keep the shortest baseline (0.005°) for pair yield; the 0.01°/0.02° baselines
   did not produce usable two-circle geometry with these rounded distances.
+- For the mirror, use a **longer off-baseline lever** (1.5–2 km) and/or multiple
+  third observations: run 3's ~417 m separation against ~200 m noise is why the
+  side choice was ~50/50. Non-collinearity is necessary, not sufficient.
 - Use a position metric with ground truth if available; otherwise report the
   pair spread and the oracle/worst bounds alongside the distance error.
 
@@ -536,3 +548,59 @@ metric, and an LSPatch `--injectdex` experiment on the P30. Merged order:
 - `:app:testMorpheDebugUnitTest`: OK (PairIp 9/9, Play 4/4).
 - `assembleMorpheDebug`, `assembleEmbedDebug`, `assembleAlloyDebug`: OK.
 - `scripts/validate_mapping_packs.py`: PASS (tip 194910 has a pack).
+
+## 12. 2026-11-11 round 3 — Razr real phone and PairIP loader/VM
+
+Two more tracks: promote the Razr 50 Ultra to a real second phone, and test
+whether the LSPatch loader / PairIP VM init can be changed to avoid the crash.
+Merged order: **Track E, then Track F**.
+
+### Track E — Razr 26.16.1 clone and login blocker
+
+- The Razr (rootless, Android 16) now carries a **26.16.1 / 179451** clone built
+  from the lab bundle; it installs, starts without a PairIP crash, and loads the
+  module with the same baseline as the A2 Lite (`enabled=20, partial=3,
+  skipped=5, disabled=1, failed=0, total=29`). Stock 194910 is untouched.
+- Login is blocked: three attempts end on the generic "Something went wrong"
+  banner; the log shows `reCAPTCHA SDK failed to produce a token` (Play Integrity
+  request `cloudProjectNumber=676451317595`). `CloneLoginCompat` forces two flags
+  but does not stop the SDK call. A concurrent-session limit on the shared
+  account is an open alternative cause.
+- Therefore the A2 Lite + Razr two-client run was **not executed**; the prepared
+  command (same windows as run 3, wireless serial) is in
+  [razr-two-phone.md](razr-two-phone.md).
+- Supporting fix: `ManifestPatcher` wrote a Kotlin `Boolean` to an AXML
+  `TYPE_INT_BOOLEAN` as `0`, so `debuggable` could never be enabled. The lab
+  clone now coerces `debuggable` to 1/0; LSPatch still rewrites the final value
+  to false, so `run-as` remains unavailable (the session file is pulled with
+  `adb pull`).
+
+### Track F — LSPatch loader and PairIP VM init
+
+- The loader patch is real: `LSPApplication.createLoadedApkWithContext()` was
+  modified (A2) to keep `ApplicationInfo.sourceDir` on the wrapper and skip the
+  `assets/lspatch/origin.apk` extraction. Runtime proof:
+  `LAB-A2 sourceDir: /data/app/com.grindrapp.android.plus-.../base.apk`, no
+  `LSPatch: Extract original apk`.
+- The PairIP crash is **unchanged**: 187695 at `libpairipcore.so+0x315e4`
+  (faults `0x7cf7a00000` / `0x7d58a00000`), 194910 at `+0x470f4` (fault
+  `0x5f5e3333841dda`). The `sourceDir`/`origin.apk` hypothesis is **rejected**
+  on both builds.
+- VM analysis: `executeVM` is `libpairipcore.so+0x6947c` (187695) and `+0x6bda4`
+  (194910), registered via `RegisterNatives`. On 187695 the crash is in the
+  FNV-1 helper `sub_315b0` with a corrupt descriptor length; on 194910 it is the
+  hash-table lookup at `0x470f4` with an unrelocated asset word. The VM asset is
+  byte-identical to stock; the corruption is runtime state.
+- Next variables: package-name control in a secondary Android user (no stock
+  touch), native signature/APK-hash instrumentation, and a stock VM-state dump
+  on a rooted device at the first `executeVM`. No bypass is claimed. Details:
+  [lspatch-loader-vm.md](lspatch-loader-vm.md).
+
+### Integration verification
+
+- Python lab tests: **49/49 OK**.
+- `:app:testMorpheDebugUnitTest`: OK (PairIp 9/9, Play 4/4).
+- `assembleMorpheDebug`, `assembleEmbedDebug`, `assembleAlloyDebug`: OK.
+- `scripts/validate_mapping_packs.py`: PASS (tip 194910 has a pack).
+- `app/libs/lspatch.jar` restored to its original SHA-256
+  (`378E2732…83F1DC`).
