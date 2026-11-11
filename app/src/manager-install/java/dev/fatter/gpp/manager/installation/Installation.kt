@@ -100,6 +100,7 @@ class Installation(
         sourceBundle: File,
         sourceMod: File,
         injectDex: Boolean = false,
+        debuggable: Boolean = false,
         print: Print,
     ) = performOperation(
         steps = listOf(
@@ -109,7 +110,7 @@ class Installation(
                 folder = unzipFolder,
                 packageName = PRODUCT_CLONE_PACKAGE,
                 appName = PRODUCT_CLONE_LABEL,
-                debuggable = false,
+                debuggable = debuggable,
             ),
             InjectCloneIconStep(unzipFolder),
             ApplyMorpheBStep(unzipFolder),
