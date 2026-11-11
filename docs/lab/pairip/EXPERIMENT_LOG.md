@@ -193,7 +193,8 @@ Full report: [../lspatch-loader-vm.md](../lspatch-loader-vm.md).
 - VM init: `executeVM` is `+0x6947c` (187695) / `+0x6bda4` (194910), registered via
   `RegisterNatives`; it copies the Java `byte[]` into a heap buffer and runs the VM. The 187695
   crash is the FNV-1 helper `sub_315b0` called from the opcode dispatcher at `0x35320`, with a
-  bogus length `0xffe64ff6` in the descriptor at `sp+0x18`. The VM asset is byte-identical to
+  corrupt descriptor at `sp+0x18` (loop counter `x9=0xffe64ff6`, already advanced `0x19ab0a`
+  bytes). The VM asset is byte-identical to
   stock (`assets/Bspq9Se9hZlMJOzd`, SHA-256 `bb2f5a42...e54e1b`), so the corruption is in the
   runtime VM state. The 194910 crash reads `x29=0xcd5f5e3333841dd2` from asset offset `0x598b0`
   and dereferences it (`+0x8`, top byte stripped) — same phase-2 signature.

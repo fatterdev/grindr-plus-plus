@@ -211,9 +211,10 @@ Disassembly at the crash site:
 ```
 
 The helper hashes `length` bytes at `base + offset` and compares the result with the expected
-hash at `[x1+0x8]`. It returns `[x1+0x18]` on match or `[x1+0x1c]` on mismatch. In the crash the
-length is `0xffe64ff6` (a negative 32-bit value), so the loop reads past the end of the mapping
-and faults exactly at the next page boundary (`0x7cf7a00000`).
+hash at `[x1+0x8]`. It returns `[x1+0x18]` on match or `[x1+0x1c]` on mismatch. At the fault the
+loop counter `x9` is `0xffe64ff6` (a negative 32-bit value) and `x11` has already advanced
+`0x19ab0a` bytes, so the descriptor's length is corrupt and the loop reads past the end of the
+mapping, faulting exactly at the next page boundary (`0x7cf7a00000`).
 
 Caller: the return address `0x7cf7ac4324` is `libpairipcore.so+0x35324`, i.e. the instruction
 after `bl 0x315b0` at `0x35320`. The call site is inside the opcode dispatcher (a large function
