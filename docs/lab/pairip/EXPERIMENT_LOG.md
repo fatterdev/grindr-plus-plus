@@ -176,3 +176,30 @@ When you learn something new, **append a dated section** below rather than rewri
   offset `0x140d000` → generic PairIP-vs-LSPatch blocker.
 - Next: LSPatch in-place mode (no `origin.apk` embed) / package-name control / VM init RE.
   Full report: [PHASE2_194910.md](PHASE2_194910.md).
+
+#### 2026-11-11 — phase 3: LSPatch loader patch + VM init (Track F)
+
+Full report: [../lspatch-loader-vm.md](../lspatch-loader-vm.md).
+
+- Patched `LSPApplication.createLoadedApkWithContext()` in a lab `loader.dex`: no
+  `assets/lspatch/origin.apk` extraction, no `ApplicationInfo.sourceDir`/`publicSourceDir`
+  rewrite (A2), plus a `LAB-A2 sourceDir` runtime log (A2L). Built into the Manager, used to
+  patch 187695 and 194910 on the P30; `sourceDir` stayed
+  `/data/app/com.grindrapp.android.plus-.../base.apk` and no extraction log appeared.
+- The PairIP crash is unchanged: 187695 `SIGSEGV libpairipcore.so+0x315e4`, fault
+  `0x7cf7a00000`/`0x7d58a00000`; 194910 `+0x470f4`, fault `0x5f5e3333841dda`. → the
+  `sourceDir`/`origin.apk` hypothesis is rejected for both builds. Installer package
+  (`-i com.android.vending`) and granted runtime permissions also do not change the crash.
+- VM init: `executeVM` is `+0x6947c` (187695) / `+0x6bda4` (194910), registered via
+  `RegisterNatives`; it copies the Java `byte[]` into a heap buffer and runs the VM. The 187695
+  crash is the FNV-1 helper `sub_315b0` called from the opcode dispatcher at `0x35320`, with a
+  corrupt descriptor at `sp+0x18` (loop counter `x9=0xffe64ff6`, already advanced `0x19ab0a`
+  bytes). The VM asset is byte-identical to
+  stock (`assets/Bspq9Se9hZlMJOzd`, SHA-256 `bb2f5a42...e54e1b`), so the corruption is in the
+  runtime VM state. The 194910 crash reads `x29=0xcd5f5e3333841dd2` from asset offset `0x598b0`
+  and dereferences it (`+0x8`, top byte stripped) — same phase-2 signature.
+- A static patch is only a diagnostic (bounds guard in the hash helper or logging at
+  `0x315b0`/`0x470d0`); it is not a bypass. Next: package-name control in a secondary user,
+  native signature/APK-hash instrumentation, and a stock VM-state dump on a rooted device.
+- No clone reached login/Home. No Frida, no cracked `libpairipcore`, no server-enforced bypass.
+  P30 restored: clone uninstalled, Manager `5.0.0-dev-a687006`, stock 194910 untouched.
