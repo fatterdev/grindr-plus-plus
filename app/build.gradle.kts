@@ -4,6 +4,12 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+// LAB ONLY: PairIP StartupLauncher.launch stub diagnostic (docs/lab/pairip/LAB_STARTUP_STUB.md).
+// Off by default; opt in with -Pgpp.pairipLabStubStartupLauncher=true for a lab Manager build.
+val pairIpLabStubStartupLauncher = providers.gradleProperty("gpp.pairipLabStubStartupLauncher")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
 android {
     namespace = "dev.fatter.gpp"
     // libxposed service/interface 102.0.0 require compileSdk ≥ 37 (ADR 0008).
@@ -19,6 +25,12 @@ android {
         targetSdk = 34
         versionCode = 16
         versionName = "5.0.0-dev-$gitCommitHash"
+        // LAB ONLY: false for every product build unless the Gradle property is set.
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_STUB_STARTUP_LAUNCHER",
+            pairIpLabStubStartupLauncher.toString(),
+        )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

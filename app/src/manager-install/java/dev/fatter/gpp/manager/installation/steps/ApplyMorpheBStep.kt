@@ -1,6 +1,7 @@
 package dev.fatter.gpp.manager.installation.steps
 
 import android.content.Context
+import dev.fatter.gpp.BuildConfig
 import dev.fatter.gpp.morphe.b.MorpheBPatchEngine
 import java.io.File
 
@@ -26,7 +27,11 @@ class ApplyMorpheBStep(
         }
 
         try {
-            MorpheBPatchEngine().apply(apks, print)
+            val labStubStartupLauncher = BuildConfig.PAIRIP_LAB_STUB_STARTUP_LAUNCHER
+            if (labStubStartupLauncher) {
+                print("Morphe B PairIP LAB: StartupLauncher.launch stub enabled")
+            }
+            MorpheBPatchEngine(labStubStartupLauncher = labStubStartupLauncher).apply(apks, print)
         } catch (t: Throwable) {
             print("Morphe B failed (continuing with Morphe A only): ${t.message}")
         }

@@ -29,15 +29,40 @@ import java.util.zip.ZipFile
  *    leave [StartupLauncher] / [VMRunner] so string/VM init can still run with the
  *    real `libpairipcore` on the rootless clone (no Vector).
  *
+ * Product default keeps `StartupLauncher` intact. The Kareem/Picarica lab diagnostic
+ * can opt in to stubbing `StartupLauncher.launch()` via [PairIpLabStartupStub] /
+ * `-Pgpp.pairipLabStubStartupLauncher=true`; `VMRunner` and `libpairipcore` stay real.
+ *
  * Fail-soft: missing pack → report only, no crash.
  */
 object PairIpStaticDecrypt {
+    /** LAB ONLY: target used by [PairIpLabStartupStub], never enabled by default. */
+    internal const val LAB_STARTUP_LAUNCHER_TYPE = "Lcom/pairip/StartupLauncher;"
+    internal const val LAB_STARTUP_LAUNCHER_METHOD = "launch"
+
     private val integrityTargets = listOf(
         "Lcom/pairip/SignatureCheck;" to "verifyIntegrity",
         "Lcom/pairip/licensecheck/LicenseClient;" to "checkLicense",
     )
 
-    fun apply(inputApks: List<File>, print: Print): PairIpDecryptReport {
+    private val labStartupTargets = listOf(
+        LAB_STARTUP_LAUNCHER_TYPE to LAB_STARTUP_LAUNCHER_METHOD,
+    )
+
+    /** Product entrypoint: never stubs `StartupLauncher.launch()`. */
+    fun apply(inputApks: List<File>, print: Print): PairIpDecryptReport =
+        apply(inputApks, print, stubStartupLauncher = false)
+
+    /**
+     * @param stubStartupLauncher LAB ONLY (Kareem/Picarica diagnostic): rewrite
+     *   `StartupLauncher.launch()` to `return-void` so the startup VM program is not
+     *   executed. Product callers must leave this `false`; `VMRunner` is untouched.
+     */
+    fun apply(
+        inputApks: List<File>,
+        print: Print,
+        stubStartupLauncher: Boolean,
+    ): PairIpDecryptReport {
         val base = MorpheBPatchEngine.selectBaseApk(inputApks)
         val present = detectPairIp(base)
         if (!present) {
@@ -45,6 +70,9 @@ object PairIpStaticDecrypt {
             return PairIpDecryptReport(present = false, packApplied = false, natives = emptyList(), dexStubs = 0)
         }
         print("Morphe B PairIP: detected")
+        if (stubStartupLauncher) {
+            print("Morphe B PairIP LAB: StartupLauncher.launch → return-void (VMRunner kept)")
+        }
 
         val hostVersionCode = readVersionCode(base)
         if (hostVersionCode != null) {
@@ -70,20 +98,22 @@ object PairIpStaticDecrypt {
             print("Morphe B PairIP: no decrypt pack (looked beside APKs / pairip-decrypt/<vc>)")
         }
 
-        val dexStubs = try {
-            neutralizeIntegrity(base, print)
+        val targets = if (stubStartupLauncher) integrityTargets + labStartupTargets else integrityTargets
+        val stubCounts = try {
+            neutralizeIntegrity(base, print, targets)
         } catch (t: Throwable) {
             print("Morphe B PairIP: DEX neutralize soft-fail: ${t.message}")
-            0
+            DexStubCounts(total = 0, startup = 0)
         }
 
         return PairIpDecryptReport(
             present = true,
             packApplied = packApplied,
             natives = natives,
-            dexStubs = dexStubs,
+            dexStubs = stubCounts.total,
             packDir = packDir?.absolutePath,
             hostVersionCode = hostVersionCode,
+            startupStubs = stubCounts.startup,
         )
     }
 
@@ -320,7 +350,11 @@ object PairIpStaticDecrypt {
         return applied
     }
 
-    private fun neutralizeIntegrity(base: File, print: Print): Int {
+    private fun neutralizeIntegrity(
+        base: File,
+        print: Print,
+        targets: List<Pair<String, String>>,
+    ): DexStubCounts {
         val dexBytes = linkedMapOf<String, ByteArray>()
         ZipFile(base).use { zip ->
             val entries = zip.entries()
@@ -330,9 +364,10 @@ object PairIpStaticDecrypt {
                 dexBytes[entry.name] = zip.getInputStream(entry).use { it.readBytes() }
             }
         }
-        if (dexBytes.isEmpty()) return 0
+        if (dexBytes.isEmpty()) return DexStubCounts(total = 0, startup = 0)
 
         var stubs = 0
+        var startupStubs = 0
         val updates = linkedMapOf<String, ByteArray>()
         for ((name, bytes) in dexBytes) {
             val dex = try {
@@ -341,13 +376,18 @@ object PairIpStaticDecrypt {
                 continue
             }
             var dexStubs = 0
+            var dexStartupStubs = 0
             val classes = dex.classes.map { cls ->
-                val rewritten = rewriteIntegrityClass(cls) ?: return@map cls
+                val rewritten = rewriteTargetClass(cls, targets) ?: return@map cls
                 dexStubs += rewritten.second
+                if (cls.type == LAB_STARTUP_LAUNCHER_TYPE) {
+                    dexStartupStubs += rewritten.second
+                }
                 rewritten.first
             }
             if (dexStubs == 0) continue
             stubs += dexStubs
+            startupStubs += dexStartupStubs
             val file = object : DexFile {
                 override fun getClasses() = classes.toSet()
                 override fun getOpcodes() = dex.opcodes
@@ -359,16 +399,22 @@ object PairIpStaticDecrypt {
         if (updates.isNotEmpty()) {
             ApkAssetInjector.replaceEntries(base, updates)
             print("Morphe B PairIP: DEX integrity stubs=$stubs")
+            if (startupStubs > 0) {
+                print("Morphe B PairIP LAB: StartupLauncher.launch stubs=$startupStubs")
+            }
         } else {
             print("Morphe B PairIP: no integrity methods found to stub")
         }
-        return stubs
+        return DexStubCounts(total = stubs, startup = startupStubs)
     }
 
-    private fun rewriteIntegrityClass(cls: ClassDef): Pair<ClassDef, Int>? {
-        val targets = integrityTargets.filter { it.first == cls.type }
-        if (targets.isEmpty()) return null
-        val names = targets.map { it.second }.toSet()
+    private fun rewriteTargetClass(
+        cls: ClassDef,
+        targets: List<Pair<String, String>>,
+    ): Pair<ClassDef, Int>? {
+        val classTargets = targets.filter { it.first == cls.type }
+        if (classTargets.isEmpty()) return null
+        val names = classTargets.map { it.second }.toSet()
         var count = 0
         val methods = cls.methods.map { method ->
             if (method.name !in names) return@map method
@@ -427,6 +473,11 @@ object PairIpStaticDecrypt {
     }
 }
 
+private data class DexStubCounts(
+    val total: Int,
+    val startup: Int,
+)
+
 data class PairIpDecryptReport(
     val present: Boolean,
     val packApplied: Boolean,
@@ -434,4 +485,6 @@ data class PairIpDecryptReport(
     val dexStubs: Int,
     val packDir: String? = null,
     val hostVersionCode: Int? = null,
+    /** LAB ONLY: number of `StartupLauncher.launch` methods stubbed (0 in product mode). */
+    val startupStubs: Int = 0,
 )
