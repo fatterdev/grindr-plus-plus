@@ -13,6 +13,7 @@
   - [0007 — Morphe B bytecodePatch](adr/0007-morphe-b-bytecodepatch.md)
   - [0008 — libxposed / Vector API 102](adr/0008-libxposed-api-102.md)
   - [0009 — PairIP static decrypt (Morphe B)](adr/0009-pairip-static-decrypt.md)
+  - [0010 — Tor-primary distribution + source guarantee](adr/0010-tor-primary-source-guarantee.md)
 - [Morphe A](morphe-a.md) — patch orchestrator (`PatchBackend` / LSPatch integrated)
 - [Morphe B](morphe-b.md) — post-green static feature parity
 - [Lab wiki — PairIP 26.19](lab/pairip/) — TOMBSTONE + Morphe B decrypt phase 1 (ADR 0009)
@@ -31,6 +32,8 @@ Read here how to [set up dev environment](env_setup.md)
 
 ## Platform / manager
 
+- [Trust and distribution strategy (rationale)](trust-strategy.md)
+- [Tor-primary distribution (operational spec)](tor-primary-distribution.md)
 - [Remote mapping packs](remote-mapping-packs.md)
 - [Manager UI — LSPatch & Play download](manager-ui-lspatch.md)
 - [News tab](news.md)
