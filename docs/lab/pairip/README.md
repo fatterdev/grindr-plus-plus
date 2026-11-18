@@ -35,6 +35,18 @@ not reusable. A Play-signed stock RX dump on the A2 Lite produced
 `libpairipcore+0x6ef60`, and Frida trips `+0x2a34c`. The mapping pack is refined to
 45/85 named symbols. Clone E2E is pending. Full report: [PHASE3_195444.md](PHASE3_195444.md).
 
+## 26.24.0 / 195444 startup-VM emulation update (2026-11-18)
+
+The startup program (`assets/Ohq49hxuZGyiXUsj`) now runs to completion in the offline
+Unicorn harness with a faithful Java model (`tmp-grid-lab/pairip-195444/re/jvm.py` +
+`emu_run2.py`). It reproduces the `0x6ef60` out-of-range lookup offline (`pc 333663`,
+`off 94704`, `idx 35988`, seed 57) and shows that the index is deterministic and
+independent of APK path/package, maps length/content, TracerPid, `SDK_INT`,
+`map_files` and fork status. The APK-identity hypothesis is therefore **not
+supported**: a runtime hook that feeds the VM a stock path/inode cannot fix the crash.
+The block is documented, not closed; the next experiment is a root/ptrace trace of the
+same program point on stock. See [PHASE3_195444.md](PHASE3_195444.md) §9.
+
 ## Quick links
 
 | Item | Path |

@@ -148,3 +148,16 @@ When you learn something new, **append a dated section** below rather than rewri
 - On-disk `libsqliteJni` `JNI_OnLoad` matches tombstone ciphertext; stock process RX is plaintext AArch64.
 - Landed `PairIpStaticDecrypt` + `scripts/pairip_dump_natives.py` + pack `pairip-decrypt/185656/`.
 - Next proof: Morphe Install embed with pack staged → Grindr++ clone boot on 185656.
+
+#### 2026-11-18 - 195444 startup VM runs offline; identity hypothesis disproved
+
+- Extended the Unicorn harness (`tmp-grid-lab/pairip-195444/re/emu_run2.py` + `jvm.py`) with a
+  Java object model, `strtoull`, `getdents64`, `dl_iterate_phdr` and `fork`/`wait4`.
+- The startup program now reaches the device crash point offline: `pc 333663`, `off 94704`,
+  `u16 0x029b`, `idx 35988`, seed 57, table 56 entries.
+- `off` points at static asset data (never written by the VM) => the index is deterministic.
+- 10 runs varying package/path, maps length (1.3 KB -> 85 KB) and content, TracerPid, SDK_INT,
+  map_files, fork status and stack frames all give the same `pc`/`off`/`idx`.
+- Corrected the JNI table: `GetByteArrayRegion` 200, `ExceptionCheck` 228, `GetObjectRefType` 232.
+- Decision: no bypass shipped; 195444 clone stays lab-only. Next: root/ptrace trace of
+  `libpairipcore+0x6ecdc` on stock. Details in [PHASE3_195444.md](PHASE3_195444.md) §9.
