@@ -174,3 +174,15 @@ When you learn something new, **append a dated section** below rather than rewri
 - Same-pc (117955) state diff: 60 bytes / 13 slots; small-integer candidates 52760,
   421118, 103970.
 - Next: decode the 0x791e5321 interpreter case to learn which slots the branch reads.
+
+#### 2026-11-18 (c) - write-trigger on the branch slots (negative, with correction)
+
+- The five slots read by the branch (28131, 147273, 349278, 320281, 375095) are dynamic
+  hashes reused throughout the run; at the branch their u32 values are identical between
+  stock and emulator. The earlier "they differ" note was an endianness mistake.
+- Patch at the trigger: 320281 alone / 320281+375095 do nothing; 147273 alone flips the
+  branch (then UC_ERR_READ_UNMAPPED at 0x5000003c); 147273+349278+320281 flips it into a
+  different crash (0x461e4). 147273 is consumed but already correct.
+- All program-buffer inputs of the branch match => the remaining difference is VM state
+  outside the buffer (executeVM ctx fields or interpreter registers). Next: ctx dump at
+  the branch, or decode the 0x791e5321 case.
