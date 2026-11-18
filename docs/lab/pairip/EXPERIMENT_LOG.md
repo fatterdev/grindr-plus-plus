@@ -161,3 +161,16 @@ When you learn something new, **append a dated section** below rather than rewri
 - Corrected the JNI table: `GetByteArrayRegion` 200, `ExceptionCheck` 228, `GetObjectRefType` 232.
 - Decision: no bypass shipped; 195444 clone stays lab-only. Next: root/ptrace trace of
   `libpairipcore+0x6ecdc` on stock. Details in [PHASE3_195444.md](PHASE3_195444.md) §9.
+
+#### 2026-11-18 (b) - stock-side VM trace without ptrace; exact divergence
+
+- Root sampler `vm_trace.c` reads `/proc/<pid>/mem` (no ptrace, TracerPid stays 0),
+  finds the executeVM ctx by signature on the main stack and samples pc/seed at ~200k/s.
+- Stock 195444: 47 361 samples, max_pc 430589 (program end), **never** pc 333663.
+  Program buffer identical to the asset except 127 scratch bytes -> same program.
+- Stock and emulator agree up to pc 297421: stock jumps to 255030, emulator to 106477
+  (then trap). Dispatch key 0x791e5321.
+- Real maps/status/map_files/module list fed to the emulator: branch unchanged.
+- Same-pc (117955) state diff: 60 bytes / 13 slots; small-integer candidates 52760,
+  421118, 103970.
+- Next: decode the 0x791e5321 interpreter case to learn which slots the branch reads.
