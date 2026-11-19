@@ -66,7 +66,9 @@ normal-exit path. With `WAIT_STATUS=[0x0000]` the emulator follows the stock thr
 `GetByteArrayRegion` copies the asset on both sides; the stock's `0x5b9ae` comes from a
 **second, chunked** `GetByteArrayRegion` at VM pc `117955` (Java heap `0x422f0e00` ->
 `prog+0x5BE04`, `0xD386` bytes), which the emulator's anti-debug/hash path does not
-reach. The previous "w14 must differ / hard limit" conclusion is superseded. See
+reach. The Java-side producer is the `assets/jTd97KSECiadTJQ8` VM program (`executeVM`
+len 164817), which runs before the 430602 startup program. The previous "w14 must
+differ / hard limit" conclusion is superseded. See
 [SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md).
 
 ## Quick links

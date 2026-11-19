@@ -109,8 +109,10 @@ function's struct/slots, not the `0x44d08` chain.
   the initial Java array is the asset (`0x4ea735d7` at 376371). The stock's `0x5b9ae`
   is written by a **second, chunked** `GetByteArrayRegion` at VM pc 117955 (Java heap
   `0x422f0e00` -> `prog+0x5BE04`, `0xD386` bytes), which the emulator's pc 117955 path
-  (anti-debug/hash handler) does not reach. Next: identify that Java producer and the
-  VM `do_jni` path at pc 117955.
+  (anti-debug/hash handler) does not reach. The producer is the `assets/jTd97KSECiadTJQ8`
+  VM program (`executeVM` len 164817), which runs before the 430602 startup program; its
+  returned `byte[]` is the source array. Next: model `jTd97...` and the VM JNI opcode at
+  pc 117955.
 - The 26.16.1 clone restore from `backup-a2-pre195444/` is **not** needed; the block is
   still open with a concrete next step. Details:
   `SESSION_2026-11-19_195444_PHASE_A.md`.

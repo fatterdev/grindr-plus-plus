@@ -217,4 +217,8 @@ When you learn something new, **append a dated section** below rather than rewri
   destination `prog+0x5BE04`, length `0xD386`). The emulator's pc 117955 path is the
   anti-debug/hash handler and does not call it. Next: identify the Java producer of that
   chunk and the VM `do_jni` path at pc 117955.
+- The producer is the `assets/jTd97KSECiadTJQ8` VM program: a Frida re-invocation logs
+  `executeVM` len **164817** (`jTd97...`) then len **430602** (`Ohq49...`). The source
+  array of the pc 117955 copy (`0x422f0e00`, 54150 B, high entropy) was captured in
+  `re/w376s.src`; it does not contain `0x5b9ae` directly, so the VM derives it.
   Details: [SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md).
