@@ -209,5 +209,10 @@ When you learn something new, **append a dated section** below rather than rewri
   follows the stock through `255030`.
 - Next divergence: pc **268698** (stock `375216`, emulator `238119`), same `0x5925c`
   selector; `prog[9031]` is `0x5b9ae` on stock and `0xffffffff` in the emulator.
-  Next: capture the stock's slots at that instruction and model the producing write in
-  `jvm.py`. Details: [SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md).
+- The stock's `prog[9031]` comes from a float copy of `prog[376371]`; a data write
+  watchpoint (`hwbp_leaf --data-watch 376371 --prog 0x7ed1e5cdf0`) caught a
+  **JNI `GetByteArrayRegion`** copy (vtable `0x640`, index 200, caller
+  `libpairipcore+0x69e30`) from a Java byte array into the program buffer. The stock's
+  byte is `0x5b9ae`; the emulator's JVM model supplies the asset value `0x4ea735d7`.
+  Next: log the call and model the Java array contents in `jvm.py`.
+  Details: [SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md).

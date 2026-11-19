@@ -62,7 +62,9 @@ identical too. The first real divergence was the **next** instruction, pc `10647
 (SIGSEGV), but the stock's child exits with signal 0, so the parent takes the
 normal-exit path. With `WAIT_STATUS=[0x0000]` the emulator follows the stock through
 `255030`. The next divergence is pc `268698` (stock `375216`, emulator `238119`), same
-`0x5925c` selector. The previous "w14 must differ / hard limit" conclusion is
+`0x5925c` selector; a data write watchpoint traced it to a JNI `GetByteArrayRegion` copy
+from a Java byte array into the program buffer (stock byte `0x5b9ae`, emulator's JVM
+model `0x4ea735d7`). The previous "w14 must differ / hard limit" conclusion is
 superseded. See [SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md).
 
 ## Quick links
