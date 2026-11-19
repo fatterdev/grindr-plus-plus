@@ -72,10 +72,12 @@ Goal: read the stock's `w14`/decoded offset at the leaf.
 `PERF_TYPE_BREAKPOINT` works at `paranoid=3` with root. The leaf hit at the branch
 (candidate `0xc6b56c45`, unique at program offset 297421) has `w14=0x04004004`,
 `w29=0x6920a`, identical to the emulator; the branch commit at `0x46238` writes
-`106477`, identical too. The real divergence is the **next** instruction, pc `106477`:
-stock commits `255030`, emulator `181479`, because the runtime scratch slots read by the
-commit function `0x5925c` differ (`43960`, `316499`, `421118`, `9031`). Details and
-artifacts: `SESSION_2026-11-19_195444_PHASE_A.md`.
+`106477`, identical too. The first real divergence was the next instruction, pc `106477`
+(stock `255030`, emulator `181479`): the harness's `wait4` status was `0x000b` (SIGSEGV),
+the stock's child exits with signal 0; with `WAIT_STATUS=0x0000` the emulator follows the
+stock through `255030`. The next divergence is pc `268698` (stock `375216`, emulator
+`238119`), same `0x5925c` hash selector. Details and artifacts:
+`SESSION_2026-11-19_195444_PHASE_A.md`.
 
 Risks: kernel may forbid `perf_event_open` for another process; the breakpoint may be
 detected; the leaf address must be resolved from `/proc/<pid>/maps`.
@@ -98,11 +100,12 @@ function's struct/slots, not the `0x44d08` chain.
 
 ### Phase C — decision
 - Phase A succeeded: `w14` is obtained and matches the emulator; the branch commits
-  `106477` on both sides. The block is **not** closed as "unobtainable".
-- The open item is the instruction at pc `106477` (stock `255030`, emulator `181479`),
-  whose commit function `0x5925c` hashes runtime scratch slots. Next step: capture the
-  stock's slot values at the call (pc `106505`) and model the producing write in
-  `jvm.py`; then re-run the emulator and continue to the next divergence.
+  `106477` on both sides. The 106477 divergence is fixed by `WAIT_STATUS=0x0000`
+  (the stock's child exits with signal 0; the harness modelled SIGSEGV).
+- The next open item is the instruction at pc `268698` (stock `375216`, emulator
+  `238119`), same `0x5925c` selector; `prog[9031]` is `0x5b9ae` on stock and
+  `0xffffffff` in the emulator. Next step: capture the stock's slots at that
+  instruction and model the producing write.
 - The 26.16.1 clone restore from `backup-a2-pre195444/` is **not** needed; the block is
   still open with a concrete next step. Details:
   `SESSION_2026-11-19_195444_PHASE_A.md`.

@@ -200,10 +200,14 @@ When you learn something new, **append a dated section** below rather than rewri
   sequence is `297419 -> 297421 -> 297459 -> 106477 -> 255030 -> ...`; the old 200k/s
   sampler missed `106477` (~1.8 us) and saw `255030`, hence the wrong "branch successor"
   conclusion.
-- The real divergence is the instruction at pc **106477**: stock `255030`, emulator
-  `181479`. It commits via `0x58970` (`w0` = return of `0x5925c`), a hash/candidate
-  selector over program slices; the runtime slots differ (43960, 316499, 421118, 9031).
-  Stock at the branch: `0x0`, `0xdecd494e`, `0xad165923`, `0x5b9ae`; emulator at the
-  call: `0x664a3311`, `0x149f940`, `0x0`, `0xc1ea0b`.
-- Next: capture the stock's slots at the call (pc 106505) and model the producing write
-  in `jvm.py`. Details: [SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md).
+- The first real divergence was the instruction at pc **106477** (stock `255030`,
+  emulator `181479`). It commits via `0x58970` (`w0` = return of `0x5925c`). The writer
+  `0x4b620` (`str w21,[x8,x9]`, `prog[43960]`) has `w21=0` on stock and `0xffffffff` in
+  the emulator: the case at `0x4b590` tests `(wait_status & 0x7f) == 0`. The harness
+  modelled `wait4` with status `0x000b` (SIGSEGV); the stock's child exits with signal 0.
+  Fix: `WAIT_STATUS=[0x0000]`. The emulator now commits `255030` (via `0x5cd34`) and
+  follows the stock through `255030`.
+- Next divergence: pc **268698** (stock `375216`, emulator `238119`), same `0x5925c`
+  selector; `prog[9031]` is `0x5b9ae` on stock and `0xffffffff` in the emulator.
+  Next: capture the stock's slots at that instruction and model the producing write in
+  `jvm.py`. Details: [SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md).

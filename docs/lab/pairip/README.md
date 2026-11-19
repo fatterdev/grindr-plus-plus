@@ -57,10 +57,13 @@ on stock (see the 2026-11-19 update below). See [PHASE3_195444.md](PHASE3_195444
 `libpairipcore.so` is mapped removes the `JNI_OnLoad` race. The leaf hit at the branch
 (candidate `0xc6b56c45`, unique at program offset 297421) has `w14=0x04004004`,
 `w29=0x6920a` — **identical to the emulator**; the commit at `0x46238` writes `106477`,
-identical too. The real divergence is the **next** instruction, pc `106477`: stock
-`255030`, emulator `181479`, because the runtime scratch slots read by `0x5925c` differ.
-The previous "w14 must differ / hard limit" conclusion is superseded. See
-[SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md).
+identical too. The first real divergence was the **next** instruction, pc `106477`
+(stock `255030`, emulator `181479`): the harness modelled `wait4` with status `0x000b`
+(SIGSEGV), but the stock's child exits with signal 0, so the parent takes the
+normal-exit path. With `WAIT_STATUS=[0x0000]` the emulator follows the stock through
+`255030`. The next divergence is pc `268698` (stock `375216`, emulator `238119`), same
+`0x5925c` selector. The previous "w14 must differ / hard limit" conclusion is
+superseded. See [SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md).
 
 ## Quick links
 
