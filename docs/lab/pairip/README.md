@@ -6,14 +6,11 @@ Canonical write-up of the Alloy PairIP campaign (successes, failures, confounds)
 
 1. **[TOMBSTONE.md](TOMBSTONE.md)** — Alloy runtime path closed  
 2. **[MORPHE_B_DECRYPT.md](MORPHE_B_DECRYPT.md)** — phase-1 static decrypt (natives + integrity stubs)  
-3. **[LAB_STARTUP_STUB.md](LAB_STARTUP_STUB.md)** — lab-only `StartupLauncher.launch` diagnostic  
-4. **[PHASE2_194910.md](PHASE2_194910.md)** — phase 2: 194910 pack validated, clone crash isolated to the LSPatch embed runtime  
-5. **[../lspatch-loader-vm.md](../lspatch-loader-vm.md)** — phase 3 (Track F): loader `sourceDir` patch + PairIP VM init RE  
-6. **[EXPERIMENT_LOG.md](EXPERIMENT_LOG.md)** — full matrix v1–v11, lab hygiene, repro  
-7. **[tombstone_20_sigill_summary.md](tombstone_20_sigill_summary.md)** — condensed crash  
-8. **[tombstone_20_sigill.txt](tombstone_20_sigill.txt)** — raw Android tombstone  
-9. **[ADR 0009](../../adr/0009-pairip-static-decrypt.md)** — decision + pack layout  
-10. **[ADR 0007](../../adr/0007-morphe-b-bytecodepatch.md)** - bytecode rewrite scaffold  
+3. **[EXPERIMENT_LOG.md](EXPERIMENT_LOG.md)** — full matrix v1–v11, lab hygiene, repro  
+4. **[PHASE3_195444.md](PHASE3_195444.md)** — 26.24.0 / 195444 native pack, stock dump, framework confounds  
+5. **[tombstone_20_sigill_summary.md](tombstone_20_sigill_summary.md)** — condensed crash  
+6. **[ADR 0009](../../adr/0009-pairip-static-decrypt.md)** — decision + pack layout  
+7. **[ADR 0007](../../adr/0007-morphe-b-bytecodepatch.md)** — bytecode rewrite scaffold  
 
 ## One-paragraph verdict
 
@@ -23,23 +20,32 @@ On Play **26.19.0 / 185656**, Vector injection breaks real PairIP; stubbing Pair
 
 Stock 194910 crashes on the x86_64 API 36 emulator with **SIGSEGV in `split_config.arm64_v8a.apk!libpairipcore.so`** before the login screen; the clone inherits the same crash. This is a host/PairIP native issue, not a Grindr++ hook issue.
 
-On the real ARM64 lab device (Mi A2 lite, LineageOS 22 / Android 15, rooted), the **Play Store install** of 194910 (original signature `823f5a17c33b16b4775480b31607e7df35d67af8`, installer `com.android.vending`) launches and logs in. `libsqliteJni.so` is not loaded by the login/home flow; it is loaded by the AndroidX bundled SQLite driver. Triggering `Runtime.loadLibrary0(appClassLoader, "sqliteJni")` through Frida (lab only) mapped the decrypted RX from `split_config.arm64_v8a.apk` at file offset `0x1578000` (two contiguous r-x maps, `0xb5000` total). `scripts/pairip_dump_natives.py` spliced it into `pairip-decrypt/194910/libsqliteJni.so` at `0x48778` (`RX@JNI-ish ff0301d1fd7b03a9…`, valid AArch64). The pack is committed; Morphe B now applies it instead of reporting `pairip-static-decrypt` deferred.
+On the real ARM64 lab device (rooted, Android 15), the **Play Store install** of 194910 (original signature `823f5a17c33b16b4775480b31607e7df35d67af8`, installer `com.android.vending`) launches and logs in. `libsqliteJni.so` is not loaded by the login/home flow; it is loaded by the AndroidX bundled SQLite driver. Triggering `Runtime.loadLibrary0(appClassLoader, "sqliteJni")` through Frida (lab only) mapped the decrypted RX from `split_config.arm64_v8a.apk` at file offset `0x1578000` (two contiguous r-x maps, `0xb5000` total). `scripts/pairip_dump_natives.py` spliced it into `pairip-decrypt/194910/libsqliteJni.so` at `0x48778` (`RX@JNI-ish ff0301d1fd7b03a9…`, valid AArch64). The pack is committed; Morphe B now applies it instead of reporting `pairip-static-decrypt` deferred.
 
 The emulator remains unsuitable for PairIP native work; use the ARM64 device for dump and clone validation.
 
-## Phase 2 (2026-11-10) — pack validated, clone blocker narrowed
+## 26.24.0 / 195444 update (2026-11-12)
 
-Full report: **[PHASE2_194910.md](PHASE2_194910.md)**.
+Play 195444 is a different PairIP build: `libpairipcore` 79.8 % different, `executeVM` at
+`0x69db8`, crash analogue `0x40338`, FNV `0x4c950` / `0x37574`. The 194910 native pack is
+not reusable. A Play-signed stock RX dump on the A2 Lite produced
+`pairip-decrypt/195444/libsqliteJni.so` with **50 933 B / 188 ranges** (`0x48778..0x54f27`);
+`libpairipcore` and the controls diff 0. Stock 195444 on the rooted A2 Lite only runs with
+`com.grindrapp.android` in the Magisk denylist: Vector/LSPosed injection trips
+`libpairipcore+0x6ef60`, and Frida trips `+0x2a34c`. The mapping pack is refined to
+45/85 named symbols. Clone E2E is pending. Full report: [PHASE3_195444.md](PHASE3_195444.md).
 
-- Stock in-memory dump (`scripts/pairip_dump_libs.py`) confirms the pack: `libsqliteJni` differs from
-  disk in exactly `0x48778..0x54f28` (50 923 bytes / 193 ranges) and `libpairipcore` is **identical**
-  on disk and in memory (`diff=0`).
-- The clone still dies at `libpairipcore.so+0x470f4` (SIGSEGV, fault `0x005f5e3333841dda`) **before**
-  any Java PairIP log. Re-tested with stock origin APK, stock encrypted `libsqliteJni`, and a faked
-  Play certificate: identical crash. → Morphe B (splice + DEX stubs) is **not** the trigger; the
-  LSPatch embed runtime is.
-- 187695 / 26.20.0 shows the same crash at the same `libpairipcore` map offset (`0x140d000`) → generic
-  PairIP-vs-LSPatch issue, not a 194910 regression.
+## 26.24.0 / 195444 startup-VM emulation update (2026-11-18)
+
+The startup program (`assets/Ohq49hxuZGyiXUsj`) now runs to completion in the offline
+Unicorn harness with a faithful Java model (`tmp-grid-lab/pairip-195444/re/jvm.py` +
+`emu_run2.py`). It reproduces the `0x6ef60` out-of-range lookup offline (`pc 333663`,
+`off 94704`, `idx 35988`, seed 57) and shows that the index is deterministic and
+independent of APK path/package, maps length/content, TracerPid, `SDK_INT`,
+`map_files` and fork status. The APK-identity hypothesis is therefore **not
+supported**: a runtime hook that feeds the VM a stock path/inode cannot fix the crash.
+The block is documented, not closed; the next experiment is a root/ptrace trace of the
+same program point on stock. See [PHASE3_195444.md](PHASE3_195444.md) §9.
 
 ## Quick links
 
@@ -48,5 +54,4 @@ Full report: **[PHASE2_194910.md](PHASE2_194910.md)**.
 | Bypass code (diagnostic) | `app/src/module/java/com/gpp/hooks/PairIpEarlyBypass.kt` |
 | Stub SO | `native/pairip-stub/` |
 | Inventory script | `scripts/pairip_inventory.py` |
-| DBG session lines | [debug-9ee712.log](debug-9ee712.log) |
 | Control success (no PairIP) | Experiment log § B2 — Grindr 26.16.1 / 179451 |

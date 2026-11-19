@@ -7,13 +7,12 @@
 |--|--|
 | Host | Grindr Play **26.19.0** / `versionCode` **185656** (splits: base + arm64 + it + xxhdpi) |
 | Module | `com.gpp.alloy` (Vector / libxposed API 102) |
-| Device | Xiaomi Mi A2 lite (`daisy`), Evolution X, Magisk + Zygisk Vector |
-| Sessions | Cursor chat [GPP Alloy Vector103 A2](https://cursor.com) id `9ee7128e-16eb-47dc-8482-05faec536c40`; follow-up PairIP report chat |
+| Device | rooted ARM64 lab device, Magisk + Zygisk Vector |
 | Dates | 2026-10-08 |
 | Mapping pack | `185656` loads (`hasPack=true`) |
 | Control | Non-PairIP **26.16.1 / 179451**: StatusDialog + profile details E2E **PASS** (same Alloy stack) |
 
-Artifacts: [README](README.md) · [tombstone summary](tombstone_20_sigill_summary.md) · [full tombstone](tombstone_20_sigill.txt) · [DBG summaries](debug-9ee712.log) · stub `native/pairip-stub/` · code `PairIpEarlyBypass.kt`
+Artifacts: [README](README.md) · [tombstone summary](tombstone_20_sigill_summary.md) · stub `native/pairip-stub/` · code `PairIpEarlyBypass.kt`
 
 ---
 
@@ -25,7 +24,6 @@ Artifacts: [README](README.md) · [tombstone summary](tombstone_20_sigill_summar
 | Autofill | Blocks unattended login | `settings put secure autofill_service null` for lab |
 | Magisk | `VectorModToggle` `cliReady=false` | Magisk policy **allow (2)** for `com.gpp.alloy` |
 | Play updates | Device bumps back to 26.19 | Pin / freeze store for non-PairIP A/B tests |
-| `adb reverse` | DBG ingest | `adb reverse tcp:7460 tcp:7460` when using `AgentDebugLog` |
 
 ---
 
@@ -60,7 +58,7 @@ Legend: **PASS** partial progress · **FAIL** blocked · **CONFOUND** not PairIP
 | Ver | Hypothesis | Technique | Result | Evidence / next |
 |-----|------------|-----------|--------|-----------------|
 | v1–v5 | Block / stub PairIP Java early | Hook `VMRunner` / block `pairipcore` load; special-call trampolines | FAIL | NPE / incomplete launch; RecordTag / HomeActivity Method-null (queue notes) |
-| v6 | Null `Method` trampolines after VM stub | Wire synthetic `onCreate$00x` / `onResume$00x` | PASS (partial) | `wired=5`, pack `hasPack=true` (`debug-9ee712` H30) |
+| v6 | Null `Method` trampolines after VM stub | Wire synthetic `onCreate$00x` / `onResume$00x` | PASS (partial) | `wired=5`, pack `hasPack=true` (H30) |
 | v7 | String bags null after stub | Observe Firebase Perf / `StringBuilder(null)` | FAIL (expected) | Confirmed StartupLauncher VM also fills strings |
 | v8 | Seed critical string bags | Room DB name seed + inbox keys; blank-fill log prefixes; Room `xi4.B` fallback | PASS (partial) | Past Hilt/Room seed (`public_grindr_assignments.db`) |
 | v9 | Maybe real `pairipcore` works under Vector | Allow real native | FAIL | **SIGILL `ILL_ILLOPC`** under Vector (anti-tamper) |
@@ -80,7 +78,7 @@ signal 4 (SIGILL), code 1 (ILL_ILLOPC)
 - Stub `gpp_libpairipcore_stub.so` is mapped; crash is **not** inside the stub.
 - Earlier hypothesis “encrypted Java method bodies need `executeVM`” was **too narrow**: at least some **native** `.text` (sqlite JNI) also depends on the real PairIP integrity/decrypt path.
 
-Full dump: [`tombstone_20_sigill.txt`](tombstone_20_sigill.txt).
+Full dump not kept in repo.
 
 ---
 
@@ -118,16 +116,15 @@ Full dump: [`tombstone_20_sigill.txt`](tombstone_20_sigill.txt).
 # stub at /data/local/tmp/gpp_libpairipcore_stub.so, swap optional but recommended
 
 adb shell su -c '/data/adb/modules/zygisk_vector/cli modules enable com.gpp.alloy'
-adb reverse tcp:7460 tcp:7460
 adb logcat -c
 adb shell am force-stop com.grindrapp.android
 adb shell monkey -p com.grindrapp.android -c android.intent.category.LAUNCHER 1
 # wait ~20–25s — expect init_ok then Fatal signal 4
 adb shell su -c 'ls -lt /data/tombstones | head'
-# pull newest tombstone_* (see docs/lab/pairip/tombstone_20_sigill.txt)
+# pull newest tombstone_*
 ```
 
-DBG tag used in session: `DBG9EE712` / `AgentDebugLog`.
+Logcat tag: `GPP-Debug` (`AgentDebugLog`).
 
 ---
 
@@ -152,54 +149,40 @@ When you learn something new, **append a dated section** below rather than rewri
 - Landed `PairIpStaticDecrypt` + `scripts/pairip_dump_natives.py` + pack `pairip-decrypt/185656/`.
 - Next proof: Morphe Install embed with pack staged → Grindr++ clone boot on 185656.
 
-#### 2026-11-10 — phase 2 on 194910 (ARM64)
+#### 2026-11-18 - 195444 startup VM runs offline; identity hypothesis disproved
 
-- New tool `scripts/pairip_dump_libs.py`: dumps every `r-xp` map of the arm64 split from a stock
-  process in timed passes and diffs at real `.so` offsets. Stock 194910 run:
-  `libpairipcore.so` diff **0**, `libsqliteJni.so` diff **50 923 B / 193 ranges** (`0x48778..0x54f28`);
-  crashlytics/datastore libs diff 0. → pack 194910 reproduces the stock decryption exactly.
-- `libpairipcore.so` is plaintext on disk and in memory; there is nothing to splice for it.
-- Clone crash reproduced (`tombstone_29`): SIGSEGV `libpairipcore.so+0x470f4`, fault
-  `0x005f5e3333841dda`, `x8` = PairIP VM asset buffer (`\0IAP\x02`, `assets/8aIgK4uyDE1ZHC20`),
-  `x29` = tagged garbage pointer. Crash happens ~0.2 s after the lib loads, before any Java PairIP log.
-- Isolation matrix (all variants crash identically):
-  | Variant | Result |
-  |---|---|
-  | manager clone (splice + DEX stubs) | SIGSEGV 0x470f4 |
-  | stock origin APK (no DEX stubs) | SIGSEGV 0x470f4 |
-  | stock encrypted `libsqliteJni` in split (no splice) | SIGSEGV 0x470f4 |
-  | LSPatch faking the real Play certificate | SIGSEGV 0x470f4 |
-  → Morphe B is exonerated; the LSPatch **embed** runtime is the remaining delta.
-- Stock 194910 on the A2 Lite is currently gated by Play licensing (`LicenseActivity`, "Scarica questa
-  app da Play") after an adb upgrade; natives still load before the gate, so the dump is valid.
-- Track B cross-check: 187695 / 26.20.0 clone on the P30 crashes at the same `libpairipcore` map
-  offset `0x140d000` → generic PairIP-vs-LSPatch blocker.
-- Next: LSPatch in-place mode (no `origin.apk` embed) / package-name control / VM init RE.
-  Full report: [PHASE2_194910.md](PHASE2_194910.md).
+- Extended the Unicorn harness (`tmp-grid-lab/pairip-195444/re/emu_run2.py` + `jvm.py`) with a
+  Java object model, `strtoull`, `getdents64`, `dl_iterate_phdr` and `fork`/`wait4`.
+- The startup program now reaches the device crash point offline: `pc 333663`, `off 94704`,
+  `u16 0x029b`, `idx 35988`, seed 57, table 56 entries.
+- `off` points at static asset data (never written by the VM) => the index is deterministic.
+- 10 runs varying package/path, maps length (1.3 KB -> 85 KB) and content, TracerPid, SDK_INT,
+  map_files, fork status and stack frames all give the same `pc`/`off`/`idx`.
+- Corrected the JNI table: `GetByteArrayRegion` 200, `ExceptionCheck` 228, `GetObjectRefType` 232.
+- Decision: no bypass shipped; 195444 clone stays lab-only. Next: root/ptrace trace of
+  `libpairipcore+0x6ecdc` on stock. Details in [PHASE3_195444.md](PHASE3_195444.md) §9.
 
-#### 2026-11-11 — phase 3: LSPatch loader patch + VM init (Track F)
+#### 2026-11-18 (b) - stock-side VM trace without ptrace; exact divergence
 
-Full report: [../lspatch-loader-vm.md](../lspatch-loader-vm.md).
+- Root sampler `vm_trace.c` reads `/proc/<pid>/mem` (no ptrace, TracerPid stays 0),
+  finds the executeVM ctx by signature on the main stack and samples pc/seed at ~200k/s.
+- Stock 195444: 47 361 samples, max_pc 430589 (program end), **never** pc 333663.
+  Program buffer identical to the asset except 127 scratch bytes -> same program.
+- Stock and emulator agree up to pc 297421: stock jumps to 255030, emulator to 106477
+  (then trap). Dispatch key 0x791e5321.
+- Real maps/status/map_files/module list fed to the emulator: branch unchanged.
+- Same-pc (117955) state diff: 60 bytes / 13 slots; small-integer candidates 52760,
+  421118, 103970.
+- Next: decode the 0x791e5321 interpreter case to learn which slots the branch reads.
 
-- Patched `LSPApplication.createLoadedApkWithContext()` in a lab `loader.dex`: no
-  `assets/lspatch/origin.apk` extraction, no `ApplicationInfo.sourceDir`/`publicSourceDir`
-  rewrite (A2), plus a `LAB-A2 sourceDir` runtime log (A2L). Built into the Manager, used to
-  patch 187695 and 194910 on the P30; `sourceDir` stayed
-  `/data/app/com.grindrapp.android.plus-.../base.apk` and no extraction log appeared.
-- The PairIP crash is unchanged: 187695 `SIGSEGV libpairipcore.so+0x315e4`, fault
-  `0x7cf7a00000`/`0x7d58a00000`; 194910 `+0x470f4`, fault `0x5f5e3333841dda`. → the
-  `sourceDir`/`origin.apk` hypothesis is rejected for both builds. Installer package
-  (`-i com.android.vending`) and granted runtime permissions also do not change the crash.
-- VM init: `executeVM` is `+0x6947c` (187695) / `+0x6bda4` (194910), registered via
-  `RegisterNatives`; it copies the Java `byte[]` into a heap buffer and runs the VM. The 187695
-  crash is the FNV-1 helper `sub_315b0` called from the opcode dispatcher at `0x35320`, with a
-  corrupt descriptor at `sp+0x18` (loop counter `x9=0xffe64ff6`, already advanced `0x19ab0a`
-  bytes). The VM asset is byte-identical to
-  stock (`assets/Bspq9Se9hZlMJOzd`, SHA-256 `bb2f5a42...e54e1b`), so the corruption is in the
-  runtime VM state. The 194910 crash reads `x29=0xcd5f5e3333841dd2` from asset offset `0x598b0`
-  and dereferences it (`+0x8`, top byte stripped) — same phase-2 signature.
-- A static patch is only a diagnostic (bounds guard in the hash helper or logging at
-  `0x315b0`/`0x470d0`); it is not a bypass. Next: package-name control in a secondary user,
-  native signature/APK-hash instrumentation, and a stock VM-state dump on a rooted device.
-- No clone reached login/Home. No Frida, no cracked `libpairipcore`, no server-enforced bypass.
-  P30 restored: clone uninstalled, Manager `5.0.0-dev-a687006`, stock 194910 untouched.
+#### 2026-11-18 (c) - write-trigger on the branch slots (negative, with correction)
+
+- The five slots read by the branch (28131, 147273, 349278, 320281, 375095) are dynamic
+  hashes reused throughout the run; at the branch their u32 values are identical between
+  stock and emulator. The earlier "they differ" note was an endianness mistake.
+- Patch at the trigger: 320281 alone / 320281+375095 do nothing; 147273 alone flips the
+  branch (then UC_ERR_READ_UNMAPPED at 0x5000003c); 147273+349278+320281 flips it into a
+  different crash (0x461e4). 147273 is consumed but already correct.
+- All program-buffer inputs of the branch match => the remaining difference is VM state
+  outside the buffer (executeVM ctx fields or interpreter registers). Next: ctx dump at
+  the branch, or decode the 0x791e5321 case.
