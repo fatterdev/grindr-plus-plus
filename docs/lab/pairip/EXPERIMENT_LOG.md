@@ -186,3 +186,24 @@ When you learn something new, **append a dated section** below rather than rewri
 - All program-buffer inputs of the branch match => the remaining difference is VM state
   outside the buffer (executeVM ctx fields or interpreter registers). Next: ctx dump at
   the branch, or decode the 0x791e5321 case.
+
+#### 2026-11-19 - Phase A: leaf `w14` obtained; the divergence is at pc 106477
+
+- `perf_event_open` + `PERF_TYPE_BREAKPOINT` works on the stock at `perf_event_paranoid=3`
+  with root; no ptrace, `TracerPid` stays 0.
+- SIGSTOP as soon as `libpairipcore.so` appears in the maps (ctx not found => VM not
+  started) removes the `JNI_OnLoad` race; attach at `base+0x54f78`, enable, SIGCONT.
+- 8402 leaf hits, exactly 1 with candidate `0xc6b56c45` (unique at program offset
+  297421): `w14=0x04004004`, `w29=0x6920a`, identical to the emulator. **`w14` does not
+  differ.**
+- Commit `0x46238` writes `106477` once, identical to the emulator. The stock's normal pc
+  sequence is `297419 -> 297421 -> 297459 -> 106477 -> 255030 -> ...`; the old 200k/s
+  sampler missed `106477` (~1.8 us) and saw `255030`, hence the wrong "branch successor"
+  conclusion.
+- The real divergence is the instruction at pc **106477**: stock `255030`, emulator
+  `181479`. It commits via `0x58970` (`w0` = return of `0x5925c`), a hash/candidate
+  selector over program slices; the runtime slots differ (43960, 316499, 421118, 9031).
+  Stock at the branch: `0x0`, `0xdecd494e`, `0xad165923`, `0x5b9ae`; emulator at the
+  call: `0x664a3311`, `0x149f940`, `0x0`, `0xc1ea0b`.
+- Next: capture the stock's slots at the call (pc 106505) and model the producing write
+  in `jvm.py`. Details: [SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md).

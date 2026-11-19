@@ -68,6 +68,15 @@ Goal: read the stock's `w14`/decoded offset at the leaf.
    `x8`, `x9`, `x20`, `x25`) at the first hit after startup.
 3. Compare with the emulator's values at the same pc. If `w14` differs, find its source.
 
+**Phase A result (2026-11-19): done — `w14` does NOT differ.** `perf_event_open` +
+`PERF_TYPE_BREAKPOINT` works at `paranoid=3` with root. The leaf hit at the branch
+(candidate `0xc6b56c45`, unique at program offset 297421) has `w14=0x04004004`,
+`w29=0x6920a`, identical to the emulator; the branch commit at `0x46238` writes
+`106477`, identical too. The real divergence is the **next** instruction, pc `106477`:
+stock commits `255030`, emulator `181479`, because the runtime scratch slots read by the
+commit function `0x5925c` differ (`43960`, `316499`, `421118`, `9031`). Details and
+artifacts: `SESSION_2026-11-19_195444_PHASE_A.md`.
+
 Risks: kernel may forbid `perf_event_open` for another process; the breakpoint may be
 detected; the leaf address must be resolved from `/proc/<pid>/maps`.
 
@@ -81,18 +90,32 @@ Goal: compute `w14` from the program bytes alone.
 3. Deliverable: a small Python reimplementation of the decode and a table of the
    instruction's operands.
 
+**Phase B status (2026-11-19): moot for `w14`.** Phase A shows the stock's `w14` equals
+the emulator's `0x04004004`; the formula `pc = (w14 ^ selected) % len` is confirmed at
+`0x54f78..0x54f80`. The runtime dependency is not in `w14` but in the **next**
+instruction (pc 106477, function `0x5925c`), so Phase B's useful target is now that
+function's struct/slots, not the `0x44d08` chain.
+
 ### Phase C — decision
-- If Phase A gives `w14` and the source is modellable: fix the harness, re-run, and only
-  then consider a device build/E2E.
-- If both phases fail: close the block honestly (already documented), keep the artifacts,
-  and restore the 26.16.1 clone from
-  `tmp-grid-lab/pairip-195444/backup-a2-pre195444/`.
+- Phase A succeeded: `w14` is obtained and matches the emulator; the branch commits
+  `106477` on both sides. The block is **not** closed as "unobtainable".
+- The open item is the instruction at pc `106477` (stock `255030`, emulator `181479`),
+  whose commit function `0x5925c` hashes runtime scratch slots. Next step: capture the
+  stock's slot values at the call (pc `106505`) and model the producing write in
+  `jvm.py`; then re-run the emulator and continue to the next divergence.
+- The 26.16.1 clone restore from `backup-a2-pre195444/` is **not** needed; the block is
+  still open with a concrete next step. Details:
+  `SESSION_2026-11-19_195444_PHASE_A.md`.
 
 ## 3. Acceptance criteria
-- Phase A: a register dump at the leaf with `w14` for the branch instruction.
-- Phase B: a formula for `w14` and its inputs, reproducible in Python.
-- Phase C: either a harness run that commits 255030 at the branch, or a written
-  "not obtainable" conclusion with the evidence.
+- Phase A: a register dump at the leaf with `w14` for the branch instruction. **Met**
+  (2026-11-19): `w14=0x04004004`, identical to the emulator; the branch commit is
+  `106477` on both sides.
+- Phase B: a formula for `w14` and its inputs, reproducible in Python. **Moot**: `w14` is
+  program-derived and already correct; the runtime dependency is at pc 106477.
+- Phase C: a stock/emulator comparison at the **real** divergence (pc 106477: stock
+  `255030`, emulator `181479`) plus the runtime slots that drive it. The old "commits
+  255030 at the branch" criterion was based on the wrong successor and is withdrawn.
 
 ## 4. Guardrails
 - No ptrace/Frida on stock (detected); no Vector/LSPosed on stock (trips PairIP).
