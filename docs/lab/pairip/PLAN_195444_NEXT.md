@@ -104,11 +104,13 @@ function's struct/slots, not the `0x44d08` chain.
   (the stock's child exits with signal 0; the harness modelled SIGSEGV).
 - The next open item is the instruction at pc `268698` (stock `375216`, emulator
   `238119`), same `0x5925c` selector. `prog[9031]` comes from a float copy of
-  `prog[376371]`; a data write watchpoint shows the stock fills `prog[376371]` with a
-  **JNI `GetByteArrayRegion`** copy (vtable offset `0x640`, index 200) from a Java byte
-  array. The stock's byte is `0x5b9ae`, the emulator's JVM array supplies `0x4ea735d7`
-  (the asset value). Next: log the call in the emulator and model the Java array contents
-  in `jvm.py`.
+  `prog[376371]`. The **initial** `GetByteArrayRegion` (vtable offset `0x640`, index
+  200) is reached in the emulator and copies the asset; a Frida dump on stock confirms
+  the initial Java array is the asset (`0x4ea735d7` at 376371). The stock's `0x5b9ae`
+  is written by a **second, chunked** `GetByteArrayRegion` at VM pc 117955 (Java heap
+  `0x422f0e00` -> `prog+0x5BE04`, `0xD386` bytes), which the emulator's pc 117955 path
+  (anti-debug/hash handler) does not reach. Next: identify that Java producer and the
+  VM `do_jni` path at pc 117955.
 - The 26.16.1 clone restore from `backup-a2-pre195444/` is **not** needed; the block is
   still open with a concrete next step. Details:
   `SESSION_2026-11-19_195444_PHASE_A.md`.
