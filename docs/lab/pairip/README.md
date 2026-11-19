@@ -10,9 +10,10 @@ Canonical write-up of the Alloy PairIP campaign (successes, failures, confounds)
 4. **[PHASE3_195444.md](PHASE3_195444.md)** - 26.24.0 / 195444 native pack, stock dump, framework confounds  
 5. **[SESSION_2026-11-18_195444.md](SESSION_2026-11-18_195444.md)** - 195444 startup-VM session outcome (blocked, evidence)  
 6. **[PLAN_195444_NEXT.md](PLAN_195444_NEXT.md)** - next-session lab recipe and work plan  
-7. **[tombstone_20_sigill_summary.md](tombstone_20_sigill_summary.md)** - condensed crash  
-8. **[ADR 0009](../../adr/0009-pairip-static-decrypt.md)** - decision + pack layout  
-9. **[ADR 0007](../../adr/0007-morphe-b-bytecodepatch.md)** - bytecode rewrite scaffold  
+7. **[SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md)** - Phase A: leaf `w14` obtained, real divergence at pc 106477  
+8. **[tombstone_20_sigill_summary.md](tombstone_20_sigill_summary.md)** - condensed crash  
+9. **[ADR 0009](../../adr/0009-pairip-static-decrypt.md)** - decision + pack layout  
+10. **[ADR 0007](../../adr/0007-morphe-b-bytecodepatch.md)** - bytecode rewrite scaffold  
 
 ## One-paragraph verdict
 
@@ -46,8 +47,20 @@ Unicorn harness with a faithful Java model (`tmp-grid-lab/pairip-195444/re/jvm.p
 independent of APK path/package, maps length/content, TracerPid, `SDK_INT`,
 `map_files` and fork status. The APK-identity hypothesis is therefore **not
 supported**: a runtime hook that feeds the VM a stock path/inode cannot fix the crash.
-The block is documented, not closed; the next experiment is a root/ptrace trace of the
-same program point on stock. See [PHASE3_195444.md](PHASE3_195444.md) §9.
+The block is documented, not closed; the next experiment is a non-invasive register read
+on stock (see the 2026-11-19 update below). See [PHASE3_195444.md](PHASE3_195444.md) §9.
+
+## 26.24.0 / 195444 Phase A — perf_event_open (2026-11-19)
+
+`perf_event_open` + `PERF_TYPE_BREAKPOINT` works on the rooted stock even at
+`perf_event_paranoid=3` (no ptrace; `TracerPid` stays 0). Sending SIGSTOP as soon as
+`libpairipcore.so` is mapped removes the `JNI_OnLoad` race. The leaf hit at the branch
+(candidate `0xc6b56c45`, unique at program offset 297421) has `w14=0x04004004`,
+`w29=0x6920a` — **identical to the emulator**; the commit at `0x46238` writes `106477`,
+identical too. The real divergence is the **next** instruction, pc `106477`: stock
+`255030`, emulator `181479`, because the runtime scratch slots read by `0x5925c` differ.
+The previous "w14 must differ / hard limit" conclusion is superseded. See
+[SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md).
 
 ## Quick links
 
