@@ -11,6 +11,10 @@ import dev.fatter.gpp.debug.AgentDebugLog
 import dev.fatter.gpp.hooks.installPairIpEarlyBypass
 import dev.fatter.gpp.hooks.spoofSignatures
 import dev.fatter.gpp.hooks.sslUnpinning
+import dev.fatter.gpp.lab.installPairIpJavaProbe
+import dev.fatter.gpp.lab.installPairIpStringSeeds
+import dev.fatter.gpp.lab.installImgLyBypass
+import dev.fatter.gpp.lab.installPairIpVmRunnerStub
 import dev.fatter.gpp.utils.HookHandleRegistry
 import dev.fatter.gpp.utils.HookStage
 import dev.fatter.gpp.utils.hook
@@ -19,6 +23,12 @@ import io.github.libxposed.api.XposedModuleInterface
 
 /** Lab-only PairIP early bypass. Off for Alloy: the stock Play signature already passes. */
 private const val ENABLE_PAIRIP_EARLY_BYPASS = false
+
+/** LAB ONLY (195444 E2E): log Java PackageManager/Signature reads before PairIP startup. */
+private const val ENABLE_PAIRIP_JAVA_PROBE = true
+
+/** LAB ONLY (195444 E2E): seed the PairIP string bags from the stock dump. */
+private const val ENABLE_PAIRIP_STRING_SEEDS = true
 
 /**
  * libxposed API 102 entry (ADR 0008). Sole Java entry for Alloy + embed.
@@ -90,6 +100,15 @@ class GppXposedModule : XposedModule() {
         // Early hooks that need default classloader (API 29+)
         runCatching {
             if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                if (ENABLE_PAIRIP_STRING_SEEDS && pkg != GRINDR_PACKAGE_NAME) {
+                    val apk = modulePath.ifEmpty { moduleApplicationInfo.sourceDir ?: "" }
+                    installPairIpStringSeeds(param.defaultClassLoader, apk, pkg)
+                    installPairIpVmRunnerStub(param.defaultClassLoader)
+                    installImgLyBypass(param.defaultClassLoader)
+                }
+                if (ENABLE_PAIRIP_JAVA_PROBE && pkg != GRINDR_PACKAGE_NAME) {
+                    installPairIpJavaProbe(param.defaultClassLoader, pkg)
+                }
                 spoofSignatures(param.defaultClassLoader, pkg)
                 // DEBUG ssl unpinning deferred until PairIP is proven stable on device.
             }

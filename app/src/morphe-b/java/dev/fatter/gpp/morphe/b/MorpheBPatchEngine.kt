@@ -15,6 +15,8 @@ class MorpheBPatchEngine(
     private val bytecodeBackend: MorpheBytecodeBackend = DexlibBytecodeBackend(),
     /** LAB ONLY: stub `StartupLauncher.launch()` (see [PairIpLabStartupStub]). */
     private val labStubStartupLauncher: Boolean = false,
+    /** LAB ONLY: skip the SignatureCheck/LicenseClient DEX stubs (integrity experiment). */
+    private val labSkipIntegrityStubs: Boolean = false,
 ) {
     fun apply(inputApks: List<File>, print: Print): MorpheBApplyResult {
         val base = selectBaseApk(inputApks)
@@ -38,6 +40,7 @@ class MorpheBPatchEngine(
                 inputApks,
                 print,
                 stubStartupLauncher = labStubStartupLauncher,
+                stubIntegrity = !labSkipIntegrityStubs,
             )
             if (pairIp.present && pairIp.packApplied) {
                 applied += "pairip-static-decrypt"

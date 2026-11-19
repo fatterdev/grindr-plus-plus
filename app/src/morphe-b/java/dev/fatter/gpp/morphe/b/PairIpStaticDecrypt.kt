@@ -57,11 +57,15 @@ object PairIpStaticDecrypt {
      * @param stubStartupLauncher LAB ONLY (Kareem/Picarica diagnostic): rewrite
      *   `StartupLauncher.launch()` to `return-void` so the startup VM program is not
      *   executed. Product callers must leave this `false`; `VMRunner` is untouched.
+     * @param stubIntegrity LAB ONLY: when `false`, leave `SignatureCheck` /
+     *   `LicenseClient` untouched so the DEX stays byte-identical to stock. Used to
+     *   test whether the native VM crash is a DEX-integrity reaction.
      */
     fun apply(
         inputApks: List<File>,
         print: Print,
         stubStartupLauncher: Boolean,
+        stubIntegrity: Boolean = true,
     ): PairIpDecryptReport {
         val base = MorpheBPatchEngine.selectBaseApk(inputApks)
         val present = detectPairIp(base)
@@ -98,9 +102,18 @@ object PairIpStaticDecrypt {
             print("Morphe B PairIP: no decrypt pack (looked beside APKs / pairip-decrypt/<vc>)")
         }
 
-        val targets = if (stubStartupLauncher) integrityTargets + labStartupTargets else integrityTargets
+        val targets = when {
+            !stubIntegrity -> emptyList()
+            stubStartupLauncher -> integrityTargets + labStartupTargets
+            else -> integrityTargets
+        }
         val stubCounts = try {
-            neutralizeIntegrity(base, print, targets)
+            if (targets.isEmpty()) {
+                print("Morphe B PairIP LAB: integrity stubs disabled (DEX left untouched)")
+                DexStubCounts(total = 0, startup = 0)
+            } else {
+                neutralizeIntegrity(base, print, targets)
+            }
         } catch (t: Throwable) {
             print("Morphe B PairIP: DEX neutralize soft-fail: ${t.message}")
             DexStubCounts(total = 0, startup = 0)
