@@ -222,3 +222,26 @@ When you learn something new, **append a dated section** below rather than rewri
   array of the pc 117955 copy (`0x422f0e00`, 54150 B, high entropy) was captured in
   `re/w376s.src`; it does not contain `0x5b9ae` directly, so the VM derives it.
   Details: [SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md).
+
+#### 2026-11-20 — phase D: same-instant diff at the 117955 cursor; producer diverges early
+
+- **117955 is a cursor, not an instruction** (Phase C); the stock also runs the
+  `0x791e5321` handler at base `117899` — an execute breakpoint at `0x34318` hits
+  `pc=117955` once on a clean stock startup.
+- Same-instant program-buffer comparison at the `117955` cursor: stock `vm13.prog`
+  vs emulator `prog-trigger-t117.bin` differ in **60 bytes / 13 ranges**. Four
+  ranges are pointers (`173926`, `188134`, `334590`, `389965`: stock
+  `0x7cfe3xxxxx`/`0x7d0e37xxxx`, emulator `0x2006xxxx`), three are 64-bit hashes
+  (`52760`, `80497`, `188095`), the rest are small scalars.
+- The producer `jTd97` does not complete: the emulator reaches `0x56b7c` at
+  `89399/38154/18790/161330/131332/60944` and then `142896` with a literal
+  `len1=0x80ab` (negative `i16`), spinning in the FNV loop. On stock, 111 493
+  `0x56b7c` hits never include those pcs or `142896`; the first hits are
+  `pc=211919` (second program) and the producer-range lengths are positive. The
+  producer path diverges **before its first selector**.
+- Java-model gaps: `File("/proc/self/maps").length()` = `1306` vs stock `227283`;
+  six `NewObject(cls=0,mid=0)`; synthetic stack trace. Real `vm8.maps` changes
+  later selector pcs but not the first four.
+- Next: trigger at base `117899`, trace the stock producer pc sequence
+  (`vm_trace2` with SIGSTOP before the VM), then fix the Java model.
+  Details: [SESSION_2026-11-20_195444_PHASE_D.md](SESSION_2026-11-20_195444_PHASE_D.md).

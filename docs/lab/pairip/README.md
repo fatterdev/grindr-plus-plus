@@ -11,9 +11,12 @@ Canonical write-up of the Alloy PairIP campaign (successes, failures, confounds)
 5. **[SESSION_2026-11-18_195444.md](SESSION_2026-11-18_195444.md)** - 195444 startup-VM session outcome (blocked, evidence)  
 6. **[PLAN_195444_NEXT.md](PLAN_195444_NEXT.md)** - next-session lab recipe and work plan  
 7. **[SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md)** - Phase A: leaf `w14` obtained, real divergence at pc 106477  
-8. **[tombstone_20_sigill_summary.md](tombstone_20_sigill_summary.md)** - condensed crash  
-9. **[ADR 0009](../../adr/0009-pairip-static-decrypt.md)** - decision + pack layout  
-10. **[ADR 0007](../../adr/0007-morphe-b-bytecodepatch.md)** - bytecode rewrite scaffold  
+8. **[SESSION_2026-11-19_195444_PHASE_B.md](SESSION_2026-11-19_195444_PHASE_B.md)** - Phase B: `0x5925c` decoded, 268698 closed  
+9. **[SESSION_2026-11-19_195444_PHASE_C.md](SESSION_2026-11-19_195444_PHASE_C.md)** - Phase C: 117955 is a cursor; five-slot patch negative  
+10. **[SESSION_2026-11-20_195444_PHASE_D.md](SESSION_2026-11-20_195444_PHASE_D.md)** - Phase D: same-instant diff at the cursor; producer diverges early  
+11. **[tombstone_20_sigill_summary.md](tombstone_20_sigill_summary.md)** - condensed crash  
+12. **[ADR 0009](../../adr/0009-pairip-static-decrypt.md)** - decision + pack layout  
+13. **[ADR 0007](../../adr/0007-morphe-b-bytecodepatch.md)** - bytecode rewrite scaffold  
 
 ## One-paragraph verdict
 
@@ -70,6 +73,21 @@ reach. The Java-side producer is the `assets/jTd97KSECiadTJQ8` VM program (`exec
 len 164817), which runs before the 430602 startup program. The previous "w14 must
 differ / hard limit" conclusion is superseded. See
 [SESSION_2026-11-19_195444_PHASE_A.md](SESSION_2026-11-19_195444_PHASE_A.md).
+
+## 26.24.0 / 195444 Phase D — same-instant diff and producer (2026-11-20)
+
+The `117955` anchor is a **cursor** of the handler at base `117899`, not an instruction
+(Phase C). An execute breakpoint at `0x34318` on stock hits `pc=117955` once, so the
+stock runs the same `0x791e5321` handler. A same-instant comparison of the full 430602-byte
+program buffer at that cursor (`tools/vm13.prog` vs `re/prog-trigger-t117.bin`) shows
+**60 bytes / 13 ranges**; four ranges are pointers (stock `0x7cfe3xxxxx`/`0x7d0e37xxxx`,
+emulator `0x2006xxxx`), three are 64-bit hashes. The producer `jTd97` still does not
+complete: the emulator calls `0x56b7c` at `89399/38154/18790/161330/...` and then
+`142896` with a literal negative `i16` length (`0x80ab`), spinning in the FNV loop. On
+stock, 111 493 `0x56b7c` hits never include those pcs; the first hits are `pc=211919`
+(second program) and the producer-range lengths are positive. The producer path diverges
+**before its first selector**, so the next target is the Java model, not the selector.
+See [SESSION_2026-11-20_195444_PHASE_D.md](SESSION_2026-11-20_195444_PHASE_D.md).
 
 ## Quick links
 

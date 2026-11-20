@@ -117,6 +117,32 @@ function's struct/slots, not the `0x44d08` chain.
   still open with a concrete next step. Details:
   `SESSION_2026-11-19_195444_PHASE_A.md`.
 
+### Phase D — same-instant diff and producer path (2026-11-20)
+
+- **Phase C holds:** `117955` is the cursor of the handler at base `117899`, not an
+  instruction. An execute breakpoint at `0x34318` on stock hits `pc=117955` once,
+  confirming the stock also runs the same `0x791e5321` handler at `117899`.
+- **New same-instant artifact:** the full 430602-byte program buffer at the `117955`
+  cursor differs in **60 bytes / 13 ranges** (stock `tools/vm13.prog` vs emulator
+  `re/prog-trigger-t117.bin`). Four ranges hold **pointers** (`173926`, `188134`,
+  `334590`, `389965`: stock `0x7cfe3xxxxx`/`0x7d0e37xxxx`, emulator `0x2006xxxx`);
+  three hold 64-bit hashes (`52760`, `80497`, `188095`); the rest are small scalars.
+  Table in `SESSION_2026-11-20_195444_PHASE_D.md` §2.
+- **Producer `jTd97` negative:** the emulator's producer reaches `0x56b7c` at
+  `89399/38154/18790/161330/131332/60944` and then at `142896` with a literal
+  `len1=0x80ab` (negative `i16`), spinning in the FNV loop. On stock, 111 493
+  `0x56b7c` hits never include those pcs or `142896`; the first hits are
+  `pc=211919` (second program) and the producer-range hits all have positive
+  lengths. The producer path therefore diverges **before its first selector**;
+  the spin is a symptom, not the root.
+- **Java-model gaps:** default `File("/proc/self/maps").length()` is `1306` vs the
+  stock's `227283`; six `NewObject(cls=0,mid=0)`; synthetic stack trace. Using the
+  real `vm8.maps` changes later selector pcs but not the first four.
+- Next: trigger at the **base** `117899` (not the cursor) and capture the stock
+  buffer there; trace the stock producer pc sequence with `vm_trace2` (SIGSTOP
+  before the VM starts); fix the Java model before the first selector. Details:
+  `SESSION_2026-11-20_195444_PHASE_D.md`.
+
 ## 3. Acceptance criteria
 - Phase A: a register dump at the leaf with `w14` for the branch instruction. **Met**
   (2026-11-19): `w14=0x04004004`, identical to the emulator; the branch commit is
