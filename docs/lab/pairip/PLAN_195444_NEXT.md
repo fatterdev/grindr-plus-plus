@@ -140,6 +140,13 @@ function's struct/slots, not the `0x44d08` chain.
 - **Java-model gaps:** default `File("/proc/self/maps").length()` is `1306` vs the
   stock's `227283`; six `NewObject(cls=0,mid=0)`; synthetic stack trace. Using the
   real `vm8.maps` changes later selector pcs but not the first four.
+- **Clock model ruled out:** `libpairipcore` calls `clock_gettime` from its own
+  wrappers (`LR 0x2e7b0`/`0x2ee0c`); the VM opcode at `0x43b60` is not reached in
+  the 430602/164817 paths. `--clock-mode real` (base `1795132800`, step `1000` ns)
+  vs the legacy `count` model gives a **byte-identical** `117955` buffer (0 bytes)
+  and the same producer `SEL56` pcs (`89399/38154/18790/161330`); the `142896`
+  spin remains. The 27k-hit stock path change is therefore a timing/race artifact,
+  not a clock-value dependency. The model is parameterized for later paths.
 - Next: trigger at the **base** `117899` (not the cursor) and capture the stock
   buffer there; trace the stock producer pc sequence with `vm_trace2` (SIGSTOP
   before the VM starts); fix the Java model before the first selector. Details:

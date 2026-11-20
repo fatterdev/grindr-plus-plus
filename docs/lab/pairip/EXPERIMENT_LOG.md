@@ -244,6 +244,10 @@ When you learn something new, **append a dated section** below rather than rewri
 - Java-model gaps: `File("/proc/self/maps").length()` = `1306` vs stock `227283`;
   six `NewObject(cls=0,mid=0)`; synthetic stack trace. Real `vm8.maps` changes
   later selector pcs but not the first four.
+- Clock model ruled out as the first divergence: `clock_gettime` is called from
+  libpairipcore's wrappers (`LR 0x2e7b0`/`0x2ee0c`), not the VM opcode at
+  `0x43b60`; `--clock-mode real` (base `1795132800`, step `1000` ns) vs `count`
+  gives a byte-identical `117955` buffer and the same producer `SEL56` pcs.
 - Next: trigger at base `117899`, trace the stock producer pc sequence
   (`vm_trace2` with SIGSTOP before the VM), then fix the Java model.
   Details: [SESSION_2026-11-20_195444_PHASE_D.md](SESSION_2026-11-20_195444_PHASE_D.md).
