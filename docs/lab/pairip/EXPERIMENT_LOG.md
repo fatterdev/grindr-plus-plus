@@ -232,7 +232,9 @@ When you learn something new, **append a dated section** below rather than rewri
   vs emulator `prog-trigger-t117.bin` differ in **60 bytes / 13 ranges**. Four
   ranges are pointers (`173926`, `188134`, `334590`, `389965`: stock
   `0x7cfe3xxxxx`/`0x7d0e37xxxx`, emulator `0x2006xxxx`), three are 64-bit hashes
-  (`52760`, `80497`, `188095`), the rest are small scalars.
+  (`52760`, `80497`, `188095`), the rest are small scalars. A trigger at the base
+  `117899` is byte-identical to the `117955` one, so the diff is entirely upstream
+  of the handler.
 - The producer `jTd97` does not complete: the emulator reaches `0x56b7c` at
   `89399/38154/18790/161330/131332/60944` and then `142896` with a literal
   `len1=0x80ab` (negative `i16`), spinning in the FNV loop. On stock, 111 493

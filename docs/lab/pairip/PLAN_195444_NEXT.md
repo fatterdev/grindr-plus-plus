@@ -127,6 +127,8 @@ function's struct/slots, not the `0x44d08` chain.
   `re/prog-trigger-t117.bin`). Four ranges hold **pointers** (`173926`, `188134`,
   `334590`, `389965`: stock `0x7cfe3xxxxx`/`0x7d0e37xxxx`, emulator `0x2006xxxx`);
   three hold 64-bit hashes (`52760`, `80497`, `188095`); the rest are small scalars.
+  A trigger at the base `117899` (`re/prog-trigger-t899.bin`) is **byte-identical**
+  to the `117955` one, so the whole diff is **upstream of the `117899` handler**.
   Table in `SESSION_2026-11-20_195444_PHASE_D.md` §2.
 - **Producer `jTd97` negative:** the emulator's producer reaches `0x56b7c` at
   `89399/38154/18790/161330/131332/60944` and then at `142896` with a literal
@@ -162,5 +164,7 @@ function's struct/slots, not the `0x44d08` chain.
 ## 5. Known-good artifacts
 - `tools/vm8.maps`, `vm8.status`, `vm8.mapfiles`, `emuset.bin` (real environment).
 - `tools/vm13.prog`, `vm13.unseen.prog` (stock buffers at 117955 / 255020).
-- `re/pcw-stock-*.bin` (emulator pc writes), `re/prog-trigger-*.bin`.
-- `re/jvm.py`, `re/emu_run2.py`, `tools/vm_trace.c`.
+- `re/pcw-stock-*.bin` (emulator pc writes), `re/prog-trigger-*.bin`
+  (`prog-trigger-t899.bin` == `prog-trigger-t117.bin`).
+- `re/jvm.py`, `re/emu_run2.py`, `tools/vm_trace.c`, `tools/vm_trace2.c`
+  (proglen/seed args for the producer), `re/id_hash.py`.
