@@ -251,6 +251,35 @@ and the clean stock path never reaches pc 333663 (`max_pc=430589`), so the
 absence of the lookup on Cuttlefish is consistent with the clean path but does
 not prove a full boot.
 
+### 7.5 `0x56b7c` producer selector: clean-stock signature
+
+A short `--no-store` run at the producer selector produced 128,809 hits in
+6.59 s. The pc histogram contains:
+
+```
+pc 211919 count 12     ; clean stock's first 0x56b7c hit (D §4)
+pc 117955 count 4      ; startup-program instant
+```
+
+and contains **neither** `pc 142896` **nor** the emulator's broken producer
+pcs (`89399`, `38154`, `18790`, `161330`, `131332`, `60944`). The producer path
+therefore matches the clean stock signature, not the x86_64 emulator's.
+
+### 7.6 Verdict
+
+On real arm64 AOSP:
+
+- the startup VM reaches the same instant as the stock phone (`pc=117955`);
+- the program buffer matches the stock on the discriminating scalars and on
+  the `188095` hash (the emulator did not);
+- the producer selector has the clean-stock pc signature;
+- the `0x6ef54` lookup is **never executed**.
+
+The x86_64 translation's `0x6ef54` trap is an artifact of that environment's
+runtime state (its 117955 buffer differed on all three scalars and two hashes),
+not of the arm64 code or the VM algorithm. The first blocker on AOSP arm64 is
+the Play license gate, which exits the app before the VM's later stages.
+
 ## 8. Status
 
 - [x] arm64 guest boots to Android userspace under TCG on x86_64.
@@ -265,7 +294,8 @@ not prove a full boot.
 - [x] clean-path vs `0x6ef54` trap comparison: the arm64 VM reaches
   `pc=117955` and matches the stock on the discriminating words; `0x6ef54` is
   never executed.
-- [ ] `0x56b7c` producer selector (in progress).
+- [x] `0x56b7c` producer selector: clean-stock signature (`pc 211919`,
+  no `142896`/emulator pcs).
 
 ## 9. Explicit non-claims
 
