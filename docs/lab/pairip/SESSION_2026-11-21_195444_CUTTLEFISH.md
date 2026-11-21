@@ -301,6 +301,34 @@ The producer of the wrong `421118`/`9031` values in the x86_64 translation is
 still open (the addendum's candidates are syscall/JNI/pointer values written
 into the hash-indexed slots); the Cuttlefish data pins the *slot-level* cause.
 
+### 7.6.1 Instruction-level producer probes
+
+A data watchpoint on `prog+421112` (8-byte block covering `421118`) on the
+Cuttlefish guest produced **0 hits** in 30 s: the device never writes
+`421118`, so the asset value `0x76521cebad165923` persists. The x86_64
+emulator writes `1` there at `0x582b4` (vm pc 220142):
+
+```
+582a8: ldr  w9, [sp, #0x50]
+582ac: cmp  w8, #0
+582b0: cset w8, ne
+582b4: str  w8, [x10, x9]
+```
+
+i.e. a boolean store on a path the device does not take (the emulator's `w8`
+condition is nonzero; on the device the store never happens).
+
+The `0x580a8` float copy is identical on both: at vm pc 160110 the device has
+`x8 = x9 = prog`, `x10 = 0x5be33` (376371), `x11 = 0x2347` (9031), so it copies
+`prog[376371] = 0x4ea735d7` to `prog+9031`. The stock's `0x3e200` at 117955
+comes from an earlier conversion at `0x37544` (emulator `0x3e2b6`), i.e. a
+float-rounding difference, not the copy.
+
+So the two branch-input slots are wrong in the emulator for two distinct
+reasons: an extra boolean store (`421118`) and an earlier float conversion
+(`9031`). The single-slot `fix9031` experiment did not change the 106477
+commit, consistent with `421118` also being wrong.
+
 ### 7.7 Verdict
 
 On real arm64 AOSP:
