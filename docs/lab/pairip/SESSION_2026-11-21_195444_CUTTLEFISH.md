@@ -265,7 +265,43 @@ and contains **neither** `pc 142896` **nor** the emulator's broken producer
 pcs (`89399`, `38154`, `18790`, `161330`, `131332`, `60944`). The producer path
 therefore matches the clean stock signature, not the x86_64 emulator's.
 
-### 7.6 Verdict
+### 7.6 Mechanism: the four branch slots at pc 106477
+
+Phase A established that the divergence is the instruction at pc 106477: the stock
+commits 255030, the x86_64 emulator commits 106477 and later reaches the trap.
+The commit function `0x5925c` hashes runtime scratch slots **43960, 316499,
+421118, 9031** (addendum §8.13 / Phase A update). The Cuttlefish buffer at
+pc 117955 gives those slots directly:
+
+| slot | stock | Cuttlefish arm64 | x86_64 emulator |
+|---|---|---|---|
+| 43960 | `0x3351e192000239f4` | **same** | **same** |
+| 316499 | `0x91f31436decd494e` | **same** | **same** |
+| 421118 | `0x76521cebad165923` | **same** | `0x76521ceb00000001` |
+| 9031 | `0xc01cd9d00003e200` | **same** | `0xc01cd9d00003e201` |
+| 288525 | `0x4bddd00a00000001` | **same** | `0x4bddd00a00000000` |
+| 103970 | `0x950000007bbc16ff` (pointer) | `0x950000007c1ab4ef` (pointer) | `0x950000000000016f` (small) |
+| 52760 | `0xffffffffffedf7e5` (neg. small) | `0xfffffffffff9f777` (neg. small) | `0x0000000000076484` (pos. small) |
+| 188095 | `0xc73165d17896089a` | **same** | `0xaf6e8c7173ec5471` |
+
+On arm64 all four branch inputs match stock exactly; on the x86_64 translation
+`421118` and `9031` are wrong (`1`/`01` instead of the stock values), which
+changes the hash and selects the 106477 successor. The `103970` and `52760`
+slots also have the wrong *class* on x86_64 (small integer instead of pointer /
+negative small). The program code and header are identical in all three
+buffers; the differences are runtime data written into scratch slots.
+
+This closes the causal chain: wrong runtime scratch slots in the x86_64
+translation → wrong branch hash at pc 106477 → successor 106477 instead of
+255030 → pc 333663 → `off=94704`, `idx=35988` → fault at `0x6ef60`. On real
+arm64 the slots match stock, the branch commits 255030, and the VM never
+reaches the lookup.
+
+The producer of the wrong `421118`/`9031` values in the x86_64 translation is
+still open (the addendum's candidates are syscall/JNI/pointer values written
+into the hash-indexed slots); the Cuttlefish data pins the *slot-level* cause.
+
+### 7.7 Verdict
 
 On real arm64 AOSP:
 
@@ -273,12 +309,16 @@ On real arm64 AOSP:
 - the program buffer matches the stock on the discriminating scalars and on
   the `188095` hash (the emulator did not);
 - the producer selector has the clean-stock pc signature;
-- the `0x6ef54` lookup is **never executed**.
+- the `0x6ef54` lookup is **never executed**;
+- the four runtime slots that feed the pc-106477 branch (`43960`, `316499`,
+  `421118`, `9031`) match the stock exactly, while the x86_64 translation's
+  `421118`/`9031` are wrong.
 
 The x86_64 translation's `0x6ef54` trap is an artifact of that environment's
-runtime state (its 117955 buffer differed on all three scalars and two hashes),
-not of the arm64 code or the VM algorithm. The first blocker on AOSP arm64 is
-the Play license gate, which exits the app before the VM's later stages.
+runtime state (its 117955 buffer differed on the branch slots and on two
+hashes), not of the arm64 code or the VM algorithm. The first blocker on AOSP
+arm64 is the Play license gate, which exits the app before the VM's later
+stages.
 
 ## 8. Status
 
