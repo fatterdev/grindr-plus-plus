@@ -6,6 +6,20 @@
   `tmp-grid-lab/pairip-195444/re/VM_DECRYPT_195444_ADDENDUM.md` §8.
 - **Time box:** 2–3 h. Stop and report at the box.
 
+## 0. Phase F (2026-11-21) — Cuttlefish arm64 result
+
+A real arm64 Android (Cuttlefish `aosp_cf_arm64_only_phone`, API 37 userdebug,
+build 16968706) boots under TCG on the x86_64 WSL host. The stock 195444 APK
+installs and runs; the first blocker is the **Play license gate** (no
+`com.android.vending.licensing.ILicensingService` on AOSP), not the VM. At the
+same VM instant as the stock phone (`pc=117955`) the arm64 program buffer
+matches the stock on the discriminating scalars and on the `188095` hash; the
+`0x6ef54` lookup is never executed, and the `0x56b7c` producer selector has the
+clean-stock signature. The x86_64 `0x6ef54` trap is therefore an artifact of the
+x86_64 translation environment's runtime state, not of the arm64 code or the VM
+algorithm. Details and exact commands:
+`SESSION_2026-11-21_195444_CUTTLEFISH.md` (commits `14827b6`, `559d95c`).
+
 ## 1. Lab recipe
 
 ### Environment
