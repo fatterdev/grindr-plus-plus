@@ -209,7 +209,12 @@ object RetrofitUtils {
                 val method = param.args().getOrNull(1) as? Method ?: return@hook
                 if (method.declaringClass == Any::class.java) return@hook
                 val args = param.args().getOrNull(2) as? Array<Any?>
-                val call = ServiceCall(proxy, method, args) { param.invokeOriginal() }
+                // Pass the proxy-handler triple explicitly: the no-arg overload reuses
+                // the hook adapter's arg array, which is not guaranteed to be the
+                // InvocationHandler signature for every host build.
+                val call = ServiceCall(proxy, method, args) {
+                    param.invokeOriginal(arrayOf(proxy, method, args))
+                }
                 if (interceptors.any { it.first.isAssignableFrom(serviceClass) }) {
                     Logger.d("HTTP: ${serviceClass.name}#${method.name}")
                 }
