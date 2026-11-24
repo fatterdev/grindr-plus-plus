@@ -4,6 +4,18 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+// LAB ONLY: PairIP StartupLauncher.launch stub diagnostic (docs/lab/pairip/LAB_STARTUP_STUB.md).
+// Off by default; opt in with -Pgpp.pairipLabStubStartupLauncher=true for a lab Manager build.
+val pairIpLabStubStartupLauncher = providers.gradleProperty("gpp.pairipLabStubStartupLauncher")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+// LAB ONLY: skip the SignatureCheck/LicenseClient DEX stubs to test whether the
+// native VM crash is a DEX-integrity reaction. Off by default.
+val pairIpLabSkipIntegrityStubs = providers.gradleProperty("gpp.pairipLabSkipIntegrityStubs")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
 android {
     namespace = "dev.fatter.gpp"
     // libxposed service/interface 102.0.0 require compileSdk ≥ 37 (ADR 0008).
@@ -17,8 +29,19 @@ android {
         // applicationId set per delivery flavor (ADR 0005)
         minSdk = 26
         targetSdk = 34
-        versionCode = 16
+        versionCode = 17
         versionName = "5.0.0-dev-$gitCommitHash"
+        // LAB ONLY: false for every product build unless the Gradle property is set.
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_STUB_STARTUP_LAUNCHER",
+            pairIpLabStubStartupLauncher.toString(),
+        )
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_SKIP_INTEGRITY_STUBS",
+            pairIpLabSkipIntegrityStubs.toString(),
+        )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

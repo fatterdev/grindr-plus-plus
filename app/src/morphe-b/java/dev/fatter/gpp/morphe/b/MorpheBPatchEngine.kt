@@ -13,6 +13,10 @@ import java.io.IOException
 class MorpheBPatchEngine(
     private val catalog: List<MorpheBPatchDescriptor> = MorpheBCatalog.patches,
     private val bytecodeBackend: MorpheBytecodeBackend = DexlibBytecodeBackend(),
+    /** LAB ONLY: stub `StartupLauncher.launch()` (see [PairIpLabStartupStub]). */
+    private val labStubStartupLauncher: Boolean = false,
+    /** LAB ONLY: skip the SignatureCheck/LicenseClient DEX stubs (integrity experiment). */
+    private val labSkipIntegrityStubs: Boolean = false,
 ) {
     fun apply(inputApks: List<File>, print: Print): MorpheBApplyResult {
         val base = selectBaseApk(inputApks)
@@ -32,11 +36,19 @@ class MorpheBPatchEngine(
 
         // ADR 0009: PairIP native decrypt + integrity neutralize before feature bytecode.
         try {
-            val pairIp = PairIpStaticDecrypt.apply(inputApks, print)
+            val pairIp = PairIpStaticDecrypt.apply(
+                inputApks,
+                print,
+                stubStartupLauncher = labStubStartupLauncher,
+                stubIntegrity = !labSkipIntegrityStubs,
+            )
             if (pairIp.present && pairIp.packApplied) {
                 applied += "pairip-static-decrypt"
             } else if (pairIp.present) {
                 deferred += "pairip-static-decrypt"
+            }
+            if (pairIp.startupStubs > 0) {
+                applied += "pairip-lab-startup-stub"
             }
         } catch (t: Throwable) {
             print("Morphe B PairIP soft-fail: ${t.message}")
