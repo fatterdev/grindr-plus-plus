@@ -25,15 +25,15 @@
     },
     "core.grindrLocationProvider": {
       "kind": "class",
-      "name": "fde",
+      "name": "xue",
       "fingerprint": "system settings insufficient for location request, attempting to resolve",
-      "note": "location field moved from d to e; hooks find it by type | remapped by fingerprint | 197500: fde is a coroutine continuation, real provider not proven — do not trust"
+      "note": "GrindrLocationProvider v2 (implements que); field e = Location; ctor (xv1, yy00, w910, qxi, xc00); DEX/JADX verified"
     },
     "core.serverDrivenCascadeRepo": {
       "kind": "class",
-      "name": "",
-      "note": "method a(double,double,boolean,Double,Double,Double,Double,Integer,Continuation) | no unique fingerprint match on 26.24.0; candidates=0 | no exact name on 26.24.0; fingerprint candidates=0",
-      "fingerprint": "a(double,double,...)->CascadePage"
+      "name": "zs5",
+      "fingerprint": "Failed to fetch profiles for location",
+      "note": "server-driven cascade repo; a(double,double,boolean,Double,Double,Double,Double,Integer,Continuation) uses pu5 @lrd(\"v4/cascade\"); DEX/JADX verified"
     },
     "core.ageVerificationActivity": {
       "kind": "class",
@@ -165,14 +165,14 @@
     "ProfileDetails.SERVER_DRIVEN_CASCADE_CACHED_PROFILE": {
       "kind": "class",
       "name": "is5",
-      "fingerprint": "",
-      "note": "dead key (no consumer); same class as CASCADE_PROFILE_UI_DATA."
+      "fingerprint": "struct:52dbe3233e5b52cf8c7935a3bc384060d5ab4205e98966070f7adae2973bb7fa",
+      "note": "dead key (no consumer); same class as CASCADE_PROFILE_UI_DATA. | struct hash generated from the 197500 runtime (TargetFingerprint.structuralHash)"
     },
     "ProfileDetails.CASCADE_PROFILE_UI_DATA": {
       "kind": "class",
       "name": "is5",
-      "fingerprint": "",
-      "note": "CascadeProfileUiData data class; public fields `a..o`; `a`=profileId, `f`=isBoosting; no getters; struct fingerprint pending."
+      "fingerprint": "struct:52dbe3233e5b52cf8c7935a3bc384060d5ab4205e98966070f7adae2973bb7fa",
+      "note": "CascadeProfileUiData data class; public fields `a..o`; `a`=profileId, `f`=isBoosting; no getters; struct fingerprint pending. | struct hash generated from the 197500 runtime (TargetFingerprint.structuralHash)"
     },
     "ChatIndicators.CHAT_REST_SERVICE": {
       "kind": "class",
@@ -227,8 +227,8 @@
     "FeatureGranting.settingDistanceVisibilityViewModel": {
       "kind": "class",
       "name": "ahs",
-      "fingerprint": "",
-      "note": "`UiState(distanceVisibility=, hidePreciseDistance=, loading=)`; fields `a=int`, `b=boolean`, `c=Set`; struct fingerprint pending."
+      "fingerprint": "struct:41e444049e592c97bb3bb51319e0710af5be4cb8fd8cb10fd51e11f7e84270a6",
+      "note": "`UiState(distanceVisibility=, hidePreciseDistance=, loading=)`; fields `a=int`, `b=boolean`, `c=Set`; struct fingerprint pending. | struct hash generated from the 197500 runtime (TargetFingerprint.structuralHash)"
     },
     "EnableUnlimited.paywallUtils": {
       "kind": "class",
@@ -667,8 +667,8 @@
     },
     "UnlimitedAlbums.SpankBankAlbumContent.albumViewable": {
       "kind": "field",
-      "name": "e",
-      "note": "Viewable flag."
+      "name": "",
+      "note": "no verified UI consumer on 197500; soft-skip until the SpankBank/Fresh content path is proven"
     },
     "UnlimitedAlbums.FilteredSpankBankAlbumContent": {
       "kind": "class",
@@ -677,8 +677,8 @@
     },
     "UnlimitedAlbums.FilteredSpankBankAlbumContent.albumViewable": {
       "kind": "field",
-      "name": "e",
-      "note": "Viewable flag."
+      "name": "",
+      "note": "no verified UI consumer on 197500; soft-skip until the SpankBank/Fresh content path is proven"
     },
     "UnlimitedAlbums.FreshContent": {
       "kind": "class",
@@ -687,8 +687,8 @@
     },
     "UnlimitedAlbums.FreshContent.albumViewable": {
       "kind": "field",
-      "name": "e",
-      "note": "Viewable flag."
+      "name": "",
+      "note": "no verified UI consumer on 197500; soft-skip until the SpankBank/Fresh content path is proven"
     },
     "UnlimitedAlbums.HttpExceptionResponse": {
       "kind": "class",
@@ -823,8 +823,8 @@
       "reason": "utils/ProfileUtilsV2 remaps absent on 197500"
     },
     "ProfileDetails": {
-      "status": "skipped",
-      "reason": "CascadeProfileUiData=is5 field path ready; ProfileBarView/ProfileViewState absent (hook stays skipped)"
+      "status": "partial",
+      "reason": "CascadeProfileUiData=is5 field path active; ProfileBarView/ProfileViewState/DISTANCE_UTILS empty -> soft-skip"
     },
     "ProfileViews": {
       "status": "partial",
@@ -844,7 +844,7 @@
     },
     "UnlimitedAlbums": {
       "status": "partial",
-      "reason": "AlbumsRestService=s31; Album/AlbumBrief/AlbumContent field remaps; chat Album path adapted; SpankBank/Fresh unverified; E2E pending"
+      "reason": "AlbumsRestService=s31; Album/AlbumBrief/AlbumContent field remaps; chat Album path adapted; SpankBank/Fresh content fields soft-skipped (no verified UI consumer); E2E partial"
     },
     "UnlimitedProfiles": {
       "status": "skipped",

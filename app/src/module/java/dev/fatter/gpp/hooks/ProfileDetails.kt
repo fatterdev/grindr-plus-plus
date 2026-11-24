@@ -113,7 +113,11 @@ class ProfileDetails : Hook(
             }
         }
 
-        findClass(Obfuscation.G.ProfileDetails.PROFILE_BAR_VIEW).hook("setProfile", HookStage.BEFORE) { param ->
+        val profileBarView = Obfuscation.G.ProfileDetails.PROFILE_BAR_VIEW
+        if (profileBarView.isEmpty()) {
+            logw("ProfileDetails PROFILE_BAR_VIEW soft-skip (empty remap)")
+        } else runCatching {
+            findClass(profileBarView).hook("setProfile", HookStage.BEFORE) { param ->
             val profileId = getObjectField(param.arg(0), "profileId") as String
             // #region agent log
             AgentDebugLog.log(
@@ -231,6 +235,9 @@ class ProfileDetails : Hook(
                 }
                 tv.setOnClickListener(showHiddenDetails)
             }
+        }
+        }.onFailure {
+            logw("ProfileDetails PROFILE_BAR_VIEW: ${it.message}")
         }
 
         // iq3.c(double, approx, show, special, abbreviated, isFeet?) — isFeet null → SettingsPref.b()

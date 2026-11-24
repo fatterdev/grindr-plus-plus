@@ -243,6 +243,25 @@ object MappingDictionary {
         return mismatches
     }
 
+    /**
+     * Debug-only: log the runtime structural hash for selected class symbols.
+     * Use the emitted value as a `struct:<hash>` pack fingerprint. This uses the
+     * same [TargetFingerprint.structuralHash] path as the validator, including
+     * synthetic/bridge members.
+     */
+    fun logStructuralHashes(classLoader: ClassLoader, keys: Collection<String>) {
+        keys.forEach { key ->
+            val symbol = active?.symbols?.get(key) ?: return@forEach
+            if (symbol.kind != "class" || symbol.name.isEmpty()) return@forEach
+            val clazz = runCatching { classLoader.loadClass(symbol.name) }.getOrNull()
+                ?: return@forEach
+            Logger.i(
+                "STRUCT $key=${TargetFingerprint.structuralHash(clazz)}",
+                LogSource.MODULE
+            )
+        }
+    }
+
     fun requireClass(key: String): String {
         val name = className(key)
         if (name.isEmpty()) {

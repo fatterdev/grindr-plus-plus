@@ -147,8 +147,9 @@ distanceText/refreshTimestamp explicitly empty).
   field `f`; `zzm` soft-skipped; UA hook guarded.
 - `DisableBoosting`: radar/FAB remapped; navbar soft-skips because the route
   list is `sfg`, not a `java.util.List`, and no SPV remap exists.
-- `ProfileDetails`: cascade boosting reads `is5` fields; the hook stays
-  `skipped` because `ProfileBarView`/`ProfileViewState` remain absent.
+- `ProfileDetails`: cascade boosting reads `is5` fields; the hook is now
+  `partial`, with `ProfileBarView`/`ProfileViewState`/`DISTANCE_UTILS`
+  soft-skipped.
 - `BanManagement`: the ban screen is an **Activity** (`BannedActivity`), not a
   Fragment/Compose screen; the legacy `BannedFragment` UI stays skipped.
 
@@ -159,17 +160,17 @@ Static/build:
 - `:app:assembleAlloyDebug` and `:app:testAlloyDebugUnitTest` green.
 - `validate_mapping_packs.py --assets-dir app/src/module/assets/mappings` PASS
   (142 symbols, 52 soft-skipped).
-- APK `gpp_v5.0.0-dev-e3be434-alloy-debug.apk` embeds the exact pack
-  (SHA-256 `44d8dd63…`); both pack copies and both catalogs are identical.
+- APK `gpp_v5.0.0-dev-86609a6-alloy-debug.apk` embeds the exact pack
+  (SHA-256 `cf12e668…`); both pack copies and both catalogs are identical.
 - Static check: zero class symbols with a non-empty `TypeName(` fingerprint
   whose prefix differs from the mapped name.
 
-Runtime (Genymotion SaaS, Android 14 arm64, Grindr 197500; recipe
-`gpp-a14-197500-alloy-http-model-verified`,
-`0469d07e-fb8f-4115-9765-43f7b98b8383`):
+Runtime (Genymotion SaaS, Android 14 arm64, Grindr 197500; final recipe
+`gpp-a14-197500-alloy-final-verified`,
+`bedddd01-5d33-4df0-b8d4-d2a01e14f955`):
 
-- `InstanceManager hooked 4/5 classes: y4x, k6x, ot9, fde` — the three HTTP
-  bootstrap classes are now the real ones.
+- `InstanceManager hooked 5/5 classes: y4x, k6x, ot9, xue, zs5` — UA, session,
+  device info, location provider v2 and cascade repo are all real.
 - `HTTP: invocation hook installed on m2q#invoke`; interceptors registered for
   `q2j`, `s31`, `djn`, `yz6`, `ujm`.
 - `Fetching own user ID...` followed by
@@ -178,9 +179,14 @@ Runtime (Genymotion SaaS, Android 14 arm64, Grindr 197500; recipe
 - Opening a profile produced `HTTP: djn#g` and
   `ProfileViews: suppressed POST v5/views/{profileId}` (four calls).
 - `HTTP: s31#h` / `s31#x` are intercepted without exceptions.
-- Hook summary: `enabled=7, partial=6, skipped=15, disabled=1, failed=0,
+- `STRUCT ProfileDetails.CASCADE_PROFILE_UI_DATA=52dbe323…` and
+  `STRUCT FeatureGranting.settingDistanceVisibilityViewModel=41e44404…`;
+  both are now `struct:` fingerprints in the pack.
+- `DisableUpdates: forced-upgrade dialog hook installed on e02#a`.
+- Hook summary: `enabled=7, partial=7, skipped=14, disabled=1, failed=0,
   total=29`.
-- No `FATAL EXCEPTION` and no `UninitializedPropertyAccessException`.
+- No `FATAL EXCEPTION`, no `UninitializedPropertyAccessException`, no
+  `Wrong number of arguments`.
 
 The runtime pass also exposed a global `HookAdapter` bug: `Invoker.invoke` is
 Java varargs, but the args array was passed as one vararg element, so every
@@ -191,18 +197,13 @@ explicitly.
 
 ## Remaining work
 
-- `DisableUpdates` forced-update path still needs a device E2E (no dialog was
-  triggered in this pass); `ProfileViews` is verified client-side only (the
-  server-side view record was not checked).
+- `DisableUpdates` forced-update path: the `e02#a` hook is installed and
+  logged, but the dialog itself was not triggered in the lab (needs a
+  forced-update state); `ProfileViews` is verified client-side only.
 - `UnlimitedAlbums` intercepts `s31#h/x`; the album-open path (`s31#d`) was
-  not exercised because the profiles available in the lab grid had no albums,
-  and the SpankBank/Fresh content models are not runtime-verified.
-- `core.grindrLocationProvider` is still `fde`, a coroutine continuation on
-  197500; the real provider is not proven.
-- `ProfileDetails` stays skipped until `ProfileBarView`/`ProfileViewState`
-  surfaces are guarded/mapped.
-- `BanManagement` UI needs the `BannedActivity` hook (or a GPP-owned dialog);
-  login capture is already correct but not exercised (needs a ban).
-- `FeatureGranting.settingDistanceVisibilityViewModel` (`ahs`) and
-  `ProfileDetails.CASCADE_PROFILE_UI_DATA` (`is5`) have empty fingerprints;
-  a `struct:` hash generator is needed to validate them.
+  not exercised because the profiles available in the lab grid had no albums.
+  SpankBank/Fresh content fields are explicit soft-skips (no verified UI
+  consumer).
+- `BanManagement` login capture is correct but not exercised (needs a ban);
+  the host ban screen is an Activity, so the legacy `BannedFragment` UI stays
+  skipped. A GPP-owned ban-details dialog is the practical alternative.

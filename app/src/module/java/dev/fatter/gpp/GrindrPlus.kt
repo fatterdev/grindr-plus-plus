@@ -396,6 +396,15 @@ object GrindrPlus {
             )
             // Soft-check JADX / structural fingerprints against loaded classes.
             MappingDictionary.validateActiveFingerprints(application.classLoader)
+            if (BuildConfig.DEBUG) {
+                MappingDictionary.logStructuralHashes(
+                    application.classLoader,
+                    listOf(
+                        "ProfileDetails.CASCADE_PROFILE_UI_DATA",
+                        "FeatureGranting.settingDistanceVisibilityViewModel",
+                    ),
+                )
+            }
             AnonymousTelemetry.recordPackLoad(versionCode, "loaded", true)
             return true
         }

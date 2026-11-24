@@ -146,11 +146,19 @@ class DisableUpdates : Hook(
 
         // 197500: e02#a(AppCompatActivity) owns the forced-upgrade dialog
         // (R.string.deprecation_title / deprecation_message).
-        findClass(appUpgradeManager) // showDeprecatedVersionDialog()
-            // search for '.setMessage(R.string.deprecation_message);'
-            .hook(showDeprecatedDialogMethod, HookStage.BEFORE) { param ->
-                param.setResult(null)
-            }
+        runCatching {
+            findClass(appUpgradeManager) // showDeprecatedVersionDialog()
+                // search for '.setMessage(R.string.deprecation_message);'
+                .hook(showDeprecatedDialogMethod, HookStage.BEFORE) { param ->
+                    param.setResult(null)
+                }
+            logi(
+                "DisableUpdates: forced-upgrade dialog hook installed on " +
+                    "$appUpgradeManager#$showDeprecatedDialogMethod"
+            )
+        }.onFailure {
+            logi("DisableUpdates: appUpgradeManager hook failed (${it.message})")
+        }
     }
 
     private fun hookPlayCoreUpdateRequest() {
