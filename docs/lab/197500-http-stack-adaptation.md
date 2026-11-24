@@ -85,12 +85,96 @@ Revived:
 No `FATAL EXCEPTION`, no `SuperNotCalledException`; `ChatActivityV2` and
 `HomeActivityOriginal` stable.
 
+## Model hooks and HTTP bootstrap (2026-11-24)
+
+Follow-up after the HTTP stack adaptation. All class names below were
+re-verified against the 197500 DEX `class_defs`; JADX alone missed `b2p`,
+`ot9`, `apr` and `zd9`.
+
+### HTTP bootstrap (`core.*`)
+
+The pack had three wrong-but-existing class names. `InstanceManager` reported
+them as hooked, but no real service constructor fired, so
+`GrindrPlus.httpClient` was never initialized:
+
+| Key | Before | After | Evidence |
+| --- | --- | --- | --- |
+| `core.userAgent` | `j9w` | `y4x` | ctor hardcodes `grindr3/26.25.0.197500;197500;`; `a()` builds the UA |
+| `core.userSession` | `yaw` | `k6x` | only impl of `j5x`; `s()` = jwt length > 0; `B` = StateFlow; `n` = roles |
+| `core.deviceInfo` | `zd9` | `ot9` | only class with `AdvertisingIdClient$Info` + `w6v` (kotlin.Lazy) field `d` |
+
+The `http.*` member keys stay `s`, `B`, `n`, `d`, `a`; `authTokenFlowMethod`
+and `rolesMethod` remain empty because the real members are a suspend method
+and a `long` getter.
+
+### Data-class remaps
+
+The pack inherited seven 26.24.0 names that are unrelated classes on 197500,
+plus the data-class fingerprint form (`TypeName(`) that cannot match an
+R8-renamed class. The 11 hard mismatches were:
+
+| Key | Before | After |
+| --- | --- | --- |
+| `retrofit.success` / `retrofit.fail` | `ngb`/`mgb` + `Success(`/`Fail(` | same names, `implements ogb` |
+| `DisableBoosting.RADAR_UI_MODEL` | `gdo` | `b2p` (`field t3g`) |
+| `DisableBoosting.FAB_UI_MODEL` | `hvb` | `rdc` (`field l2k`; field `a`=isVisible) |
+| `DisableBoosting.NAVBAR_CLASS` | `l7f` | `aqf` (`field HomeRoute`; navbar soft-skipped) |
+| `ProfileDetails.CASCADE_PROFILE_UI_DATA` | `np5` | `is5` (fields `a`=profileId, `f`=isBoosting) |
+| `ProfileDetails.SERVER_DRIVEN_CASCADE_CACHED_PROFILE` | `np5` | `is5` (dead key) |
+| `BanManagement.bannedArgs` | `y33` | `y33` (`field xqk`) |
+| `ExpiringMedia.ExpiringImage` | `jb6` | `tn6` (`implements ko6`; key unused) |
+| `FeatureGranting.settingDistanceVisibilityViewModel` | `apr` | `ahs` (UiState; struct fingerprint pending) |
+| `core.deviceInfo` | `zd9` | `ot9` (the 11th, field mode) |
+
+`TargetFingerprint.typeMatches` now normalizes `$` ↔ `.`, so
+`field AdvertisingIdClient.Info` matches `AdvertisingIdClient$Info`.
+Data-class field keys were added for `DisableBoosting.FAB_UI_MODEL.isVisibleField`
+(`a`), `DisableBoosting.NAVBAR_CLASS.hiddenRouteName` (`StoreAndProfile`),
+and the `ProfileDetails.CASCADE_PROFILE_UI_DATA.*` field set (`a/b/c/f/h`;
+distanceText/refreshTimestamp explicitly empty).
+
+### Hook adaptations
+
+- `UnlimitedAlbums`: `registerServiceInterceptor` (eager proxies), pack-driven
+  `Album`/`AlbumBrief`/`AlbumContent`/`AlbumsList`/`SharedAlbumsBrief` fields,
+  `createSuccess(Unit)` for view/remove, GET `v2/albums/shares` removed,
+  `Album.isValid` removed, dead `hookService`/`createServiceProxy` deleted.
+  `SpankBankAlbum` is an explicit empty remap on 197500; the SpankBank/Fresh
+  content models are mapped but not runtime-verified.
+- `ProfileViews`: `djn` (`v5/views/{profileId}`) via `registerServiceInterceptor`;
+  legacy v4 paths are retained for old packs.
+- `DisableUpdates`: `AppUpdateInfo=tz1`, dialog owner `e02`, `AppConfiguration=xv1`
+  field `f`; `zzm` soft-skipped; UA hook guarded.
+- `DisableBoosting`: radar/FAB remapped; navbar soft-skips because the route
+  list is `sfg`, not a `java.util.List`, and no SPV remap exists.
+- `ProfileDetails`: cascade boosting reads `is5` fields; the hook stays
+  `skipped` because `ProfileBarView`/`ProfileViewState` remain absent.
+- `BanManagement`: the ban screen is an **Activity** (`BannedActivity`), not a
+  Fragment/Compose screen; the legacy `BannedFragment` UI stays skipped.
+
+### Verification (2026-11-24)
+
+- `:app:assembleAlloyDebug` and `:app:testAlloyDebugUnitTest` green.
+- `validate_mapping_packs.py --assets-dir app/src/module/assets/mappings` PASS
+  (142 symbols, 52 soft-skipped).
+- APK `gpp_v5.0.0-dev-5810a1a-alloy-debug.apk` embeds the exact pack
+  (SHA-256 `44d8dd63…`); both pack copies and both catalogs are identical.
+- Static check: zero class symbols with a non-empty `TypeName(` fingerprint
+  whose prefix differs from the mapped name.
+- No device E2E this round (Genymotion/gmtool not available on the host).
+  Expected runtime: `InstanceManager hooked 4/5 [y4x,k6x,ot9,fde]`,
+  `httpClient` initialized, `Fetching own user ID...`.
+
 ## Remaining work
 
-- `ProfileViews` / `UnlimitedAlbums` / `DisableUpdates` still need model-level
-  adaptation, not just remaps.
-- `BanManagement` UI needs the Compose ban screen; only login capture is active.
-- The 197500 pack still has 11 data-class fingerprint mismatches and 51 soft-skipped
-  symbols. Re-run the remap only after teaching `scripts/remap_mapping_pack.py` to
-  validate exact names against fingerprints (the 26.24.0 exact pass produced false
-  positives).
+- Device E2E for the HTTP bootstrap (`/block`, `/favorite`, `/location`) and for
+  `ProfileViews`, `UnlimitedAlbums`, `DisableUpdates`.
+- `core.grindrLocationProvider` is still `fde`, a coroutine continuation on
+  197500; the real provider is not proven.
+- `ProfileDetails` stays skipped until `ProfileBarView`/`ProfileViewState`
+  surfaces are guarded/mapped.
+- `BanManagement` UI needs the `BannedActivity` hook (or a GPP-owned dialog);
+  login capture is already correct.
+- `FeatureGranting.settingDistanceVisibilityViewModel` (`ahs`) and
+  `ProfileDetails.CASCADE_PROFILE_UI_DATA` (`is5`) have empty fingerprints;
+  a `struct:` hash generator is needed to validate them.

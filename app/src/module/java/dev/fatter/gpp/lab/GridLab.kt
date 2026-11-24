@@ -14,6 +14,7 @@ import kotlinx.coroutines.delay
 import dev.fatter.gpp.utils.HookStage
 import dev.fatter.gpp.utils.Unhook
 import dev.fatter.gpp.utils.hookConstructor
+import dev.fatter.gpp.utils.compat.XposedHelpers.getObjectField
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
@@ -122,6 +123,15 @@ object GridLab {
         if (uiDataClass == null) {
             Logger.w("GridLab: $UI_DATA_CLASS not found", LogSource.MODULE, TAG)
         } else {
+            // 197500 CascadeProfileUiData is a data class with public fields and no getters.
+            // Empty keys keep the legacy getter path for older packs; a non-empty key reads
+            // the field instead. distanceText/refreshTimestamp have no 197500 field at all.
+            val profileIdField = resolveCascadeField("profileIdField")
+            val displayNameField = resolveCascadeField("displayNameField")
+            val distanceField = resolveCascadeField("distanceField")
+            val distanceTextField = resolveCascadeField("distanceDisplayTextField")
+            val isRoamingField = resolveCascadeField("isRoamingField")
+            val refreshTimestampField = resolveCascadeField("refreshTimestampField")
             runCatching {
                 unhooks += uiDataClass.hookConstructor(HookStage.AFTER) { param ->
                     runCatching {
@@ -129,13 +139,24 @@ object GridLab {
                         emit(
                             GridLabEvent(
                                 type = "cascade_ui_data",
-                                profileId = callOrNull(item, "getProfileId") as? String,
-                                displayName = callOrNull(item, "getDisplayName") as? String,
-                                distance = (callOrNull(item, "getDistance") as? Number)?.toDouble(),
-                                distanceText = callOrNull(item, "getDistanceDisplayText") as? String,
-                                isRoaming = callOrNull(item, "getIsRoaming") as? Boolean,
+                                profileId =
+                                    readFieldOrCall(item, profileIdField, "getProfileId") as? String,
+                                displayName =
+                                    readFieldOrCall(item, displayNameField, "getDisplayName") as? String,
+                                distance =
+                                    (readFieldOrCall(item, distanceField, "getDistance") as? Number)
+                                        ?.toDouble(),
+                                distanceText =
+                                    readFieldOrCall(item, distanceTextField, "getDistanceDisplayText")
+                                        as? String,
+                                isRoaming =
+                                    readFieldOrCall(item, isRoamingField, "getIsRoaming") as? Boolean,
                                 refreshTimestamp =
-                                    (callOrNull(item, "getRefreshTimestamp") as? Number)?.toLong(),
+                                    (readFieldOrCall(
+                                        item,
+                                        refreshTimestampField,
+                                        "getRefreshTimestamp"
+                                    ) as? Number)?.toLong(),
                             )
                         )
                     }.onFailure {
@@ -351,6 +372,19 @@ object GridLab {
         return runCatching {
             obj.javaClass.getMethod(method).apply { isAccessible = true }.invoke(obj)
         }.getOrNull()
+    }
+
+    /** Field name from the active pack for a `ProfileDetails.CASCADE_PROFILE_UI_DATA.*` key. */
+    private fun resolveCascadeField(suffix: String): String =
+        MappingDictionary.resolveOptional("ProfileDetails.CASCADE_PROFILE_UI_DATA.$suffix", "")
+
+    /**
+     * Read [fieldName] when the pack provides one, else fall back to the legacy getter
+     * (older packs still expose getters on the non-obfuscated data class).
+     */
+    private fun readFieldOrCall(item: Any, fieldName: String, legacyMethod: String): Any? {
+        if (fieldName.isEmpty()) return callOrNull(item, legacyMethod)
+        return runCatching { getObjectField(item, fieldName) }.getOrNull()
     }
 
     /**

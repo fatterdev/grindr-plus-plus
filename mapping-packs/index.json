@@ -4,7 +4,7 @@
     {
       "versionCode": 197500,
       "versionName": "26.25.0",
-      "confidence": "static-jadx-remap"
+      "confidence": "static-jadx-remap+dex-classdefs+http-stack"
     },
     {
       "versionCode": 195444,

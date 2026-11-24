@@ -181,6 +181,16 @@ object MappingDictionary {
         return symbol.method ?: fallback
     }
 
+    /**
+     * Field name on a symbol entry, or [fallback] when there is no pack or no such key.
+     * A key present with an empty name is an explicit soft-skip and returns `""`.
+     */
+    fun fieldName(key: String, fallback: String? = null): String? {
+        val pack = active ?: return fallback
+        val symbol = pack.symbols[key] ?: return fallback
+        return symbol.name
+    }
+
     fun symbol(key: String): MappingSymbol? =
         active?.symbols?.get(key)
 

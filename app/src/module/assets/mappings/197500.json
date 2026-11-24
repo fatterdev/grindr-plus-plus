@@ -2,31 +2,32 @@
   "schemaVersion": 2,
   "versionName": "26.25.0",
   "versionCode": 197500,
-  "confidence": "static-jadx-remap+runtime-hook-gate+http-stack-adaptation",
-  "generatedFrom": "JADX decompile of Play 26.25.0/197500 on 2026-11-23; exact class descriptors from the APK, name/fingerprint remap from 26.24.0/195444. Runtime hook gate on Genymotion Pixel 9 Android 14 (Magisk 30.7 + Zygisk + Vector 2.2): 7 hooks initialize; hooks whose classes/services were removed or renamed on 197500 are explicit skips. Unresolved sites are empty names, not reused old R8 names. 2026-11-23: HTTP stack adaptation for 197500 (o2q/jyl/lrd/lyl/qx8, ngb/mgb); stale 26.24.0 exact-name remaps for the HTTP services were replaced with JADX-proven classes.",
+  "confidence": "static-jadx-remap+dex-classdefs+http-stack",
+  "generatedFrom": "JADX decompile of Play 26.25.0/197500 on 2026-11-23; exact class descriptors from the APK, name/fingerprint remap from 26.24.0/195444. Runtime hook gate on Genymotion Pixel 9 Android 14 (Magisk 30.7 + Zygisk + Vector 2.2): 7 hooks initialize; hooks whose classes/services were removed or renamed on 197500 are explicit skips. Unresolved sites are empty names, not reused old R8 names. 2026-11-23: HTTP stack adaptation for 197500 (o2q/jyl/lrd/lyl/qx8, ngb/mgb); stale 26.24.0 exact-name remaps for the HTTP services were replaced with JADX-proven classes. 2026-11-24: data-class and HTTP bootstrap remaps re-verified against DEX class_defs (core y4x/k6x/ot9; b2p/rdc/aqf/is5/ahs/tn6); ProfileViews/DisableUpdates/UnlimitedAlbums adapted.",
   "symbols": {
     "core.userAgent": {
       "kind": "class",
-      "name": "j9w",
+      "name": "y4x",
       "fingerprint": "grindr3/",
-      "note": "remapped by fingerprint"
+      "note": "197500 UA builder; ctor hardcodes `grindr3/26.25.0.197500;197500;`; `a()` builds the full UA; DEX classes.dex; ctor invoked only by DI provider `wz8`."
     },
     "core.userSession": {
       "kind": "class",
-      "name": "yaw",
-      "note": "impl of w9w (UserSession); s() = jwt length > 0; B = token StateFlow; n = roles"
+      "name": "k6x",
+      "fingerprint": "implements j5x",
+      "note": "only impl of `j5x` (UserSession); `s()` = jwt length > 0; `B` = `w6p` StateFlow<String>; `n` = joined roles string; `I(List)` = synchronized roles update; DEX classes.dex; ctor invoked only by DI provider `wz8`."
     },
     "core.deviceInfo": {
       "kind": "class",
-      "name": "zd9",
+      "name": "ot9",
       "fingerprint": "field AdvertisingIdClient.Info",
-      "note": "AdvertisingIdClient.Info + lazy field d; used by Grindr request interceptor"
+      "note": "`AdvertisingIdClient.Info` + `w6v` (kotlin.Lazy) field `d` = normalised device-info string (android_id/ABI/totalMem/screen/adid); DEX classes.dex; ctor invoked only by DI provider `wz8`."
     },
     "core.grindrLocationProvider": {
       "kind": "class",
       "name": "fde",
       "fingerprint": "system settings insufficient for location request, attempting to resolve",
-      "note": "location field moved from d to e; hooks find it by type | remapped by fingerprint"
+      "note": "location field moved from d to e; hooks find it by type | remapped by fingerprint | 197500: fde is a coroutine continuation, real provider not proven — do not trust"
     },
     "core.serverDrivenCascadeRepo": {
       "kind": "class",
@@ -51,14 +52,14 @@
     "retrofit.fail": {
       "kind": "class",
       "name": "mgb",
-      "fingerprint": "Fail(failValue=",
-      "note": "26.25.0 Either fail wrapper (replaces stale yya, an unrelated continuation)"
+      "fingerprint": "implements ogb",
+      "note": "`mgb` extends `ogb`; `Fail(failValue=)` toString."
     },
     "retrofit.success": {
       "kind": "class",
       "name": "ngb",
-      "fingerprint": "Success(successValue=",
-      "note": "26.25.0 Either success wrapper (replaces stale zya)"
+      "fingerprint": "implements ogb",
+      "note": "`ngb` extends `ogb`; `Success(successValue=)` toString."
     },
     "DisableBoosting.DRAWER_PROFILE_UI_STATE": {
       "kind": "class",
@@ -68,15 +69,15 @@
     },
     "DisableBoosting.RADAR_UI_MODEL": {
       "kind": "class",
-      "name": "gdo",
-      "fingerprint": "RadarUiModel(roamButton=",
-      "note": "remapped by fingerprint"
+      "name": "b2p",
+      "fingerprint": "field t3g",
+      "note": "`RadarUiModel(roamButton=...)`; fields `a=t3g`, `b=y1p`; JADX/DEX verified."
     },
     "DisableBoosting.FAB_UI_MODEL": {
       "kind": "class",
-      "name": "hvb",
-      "fingerprint": "FabUiModel(isVisible=",
-      "note": "FabUiModel field renamed to a; hook expects isVisible | remapped by fingerprint"
+      "name": "rdc",
+      "fingerprint": "field l2k",
+      "note": "`FabUiModel(isVisible=...)`; field `a`=isVisible; JADX verified."
     },
     "DisableBoosting.RIGHT_NOW_MICROS_FAB_UI_MODEL": {
       "kind": "class",
@@ -90,9 +91,9 @@
     },
     "DisableBoosting.NAVBAR_CLASS": {
       "kind": "class",
-      "name": "l7f",
-      "fingerprint": "HomeScreenBottomNavigationUiModel(",
-      "note": "HomeScreenBottomNavigationUiModel routes field is shf, not List | remapped by fingerprint"
+      "name": "aqf",
+      "fingerprint": "field HomeRoute",
+      "note": "`HomeScreenBottomNavigationUiModel(currentSelectedRoute=...)`; ctor `(HomeRoute,int,sfg)`; route list is `sfg` field `c`; no SPV remap on 197500."
     },
     "DisableBoosting.SMALL_PERSISTENT_VECTOR": {
       "kind": "class",
@@ -163,15 +164,15 @@
     },
     "ProfileDetails.SERVER_DRIVEN_CASCADE_CACHED_PROFILE": {
       "kind": "class",
-      "name": "np5",
-      "fingerprint": "CascadeProfileUiData(profileId=",
-      "note": "wj5 has public fields, no isBoosting()/getProfileId() | remapped by fingerprint"
+      "name": "is5",
+      "fingerprint": "",
+      "note": "dead key (no consumer); same class as CASCADE_PROFILE_UI_DATA."
     },
     "ProfileDetails.CASCADE_PROFILE_UI_DATA": {
       "kind": "class",
-      "name": "np5",
-      "fingerprint": "CascadeProfileUiData(profileId=",
-      "note": "wj5 has public fields, no isBoosting()/getProfileId() | remapped by fingerprint"
+      "name": "is5",
+      "fingerprint": "",
+      "note": "CascadeProfileUiData data class; public fields `a..o`; `a`=profileId, `f`=isBoosting; no getters; struct fingerprint pending."
     },
     "ChatIndicators.CHAT_REST_SERVICE": {
       "kind": "class",
@@ -194,7 +195,7 @@
       "kind": "class",
       "name": "s31",
       "fingerprint": "v1/albums/red-dot",
-      "note": "AlbumsRestService; SpankBankAlbum model still removed"
+      "note": "AlbumsRestService on 197500; chat Album path adapted"
     },
     "BanManagement.LoginRestService": {
       "kind": "class",
@@ -205,8 +206,8 @@
     "BanManagement.bannedArgs": {
       "kind": "class",
       "name": "y33",
-      "fingerprint": "BannedArgs(bannedType=",
-      "note": "data class; fields match the old ak0 order"
+      "fingerprint": "field xqk",
+      "note": "`y33` = BannedArgs; 8 ctor args match the hook order."
     },
     "BanManagement.deviceUtility": {
       "kind": "class",
@@ -215,9 +216,9 @@
     },
     "ExpiringMedia.ExpiringImage": {
       "kind": "class",
-      "name": "jb6",
-      "fingerprint": "ExpiringImage(text=",
-      "note": "remapped by fingerprint"
+      "name": "tn6",
+      "fingerprint": "implements ko6",
+      "note": "`ExpiringImage(text=..., hasViewsRemaining=...)`; key currently unused because ExpiringMedia hardcodes a missing model."
     },
     "ExpiringMedia.ExpiringPhotoStatusResponse": {
       "kind": "class",
@@ -225,9 +226,9 @@
     },
     "FeatureGranting.settingDistanceVisibilityViewModel": {
       "kind": "class",
-      "name": "apr",
-      "fingerprint": "UiState(distanceVisibility=",
-      "note": "remapped by fingerprint"
+      "name": "ahs",
+      "fingerprint": "",
+      "note": "`UiState(distanceVisibility=, hidePreciseDistance=, loading=)`; fields `a=int`, `b=boolean`, `c=Set`; struct fingerprint pending."
     },
     "EnableUnlimited.paywallUtils": {
       "kind": "class",
@@ -301,8 +302,9 @@
     },
     "DisableUpdates.appUpgradeManager": {
       "kind": "class",
-      "name": "",
-      "note": "iz1 is a GAM ad-slot mapper on 197500, not the update manager"
+      "name": "e02",
+      "fingerprint": "deprecation_message",
+      "note": "forced-upgrade dialog owner; `a(AppCompatActivity)` uses `deprecation_title/message`."
     },
     "EmptyCalls.VIDEO_CALL_HAS_NOT_CHATTED": {
       "kind": "class",
@@ -346,27 +348,27 @@
     "http.userSession.isLoggedInMethod": {
       "kind": "method",
       "name": "s",
-      "note": "frv.s() = jwt length > 0"
+      "note": "`k6x.s() = jwt length > 0`."
     },
     "http.userSession.authTokenFlowMethod": {
       "kind": "method",
       "name": "",
-      "note": "no getter on 26.23.0; token StateFlow is field B | member not proven on 26.24.0 | member not proven on 26.24.0"
+      "note": "keep empty: no getter; `k6x.B(Ls98;)` is a suspend method."
     },
     "http.userSession.rolesMethod": {
       "kind": "method",
       "name": "",
-      "note": "no getter on 26.23.0; joined roles are field n | member not proven on 26.24.0 | member not proven on 26.24.0"
+      "note": "keep empty: `k6x.n()` returns long profile id, not roles."
     },
     "http.deviceInfo.lazyField": {
       "kind": "field",
       "name": "d",
-      "note": "kotlin.Lazy on d49"
+      "note": "`ot9.d = w6v (kotlin.Lazy) -> String device-info`."
     },
     "http.userAgent.stringMethod": {
       "kind": "method",
       "name": "a",
-      "note": "tpv.a() User-Agent string"
+      "note": "`y4x.a() User-Agent string`."
     },
     "EnableUnlimited.paywallUtils.showMethod": {
       "kind": "method",
@@ -381,7 +383,7 @@
     "EnableUnlimited.userSession.rolesUpdatedMethod": {
       "kind": "method",
       "name": "I",
-      "note": "synchronized I(List) updates granted roles; restores header field n"
+      "note": "`k6x.I(List) synchronized roles update; restores header field n`."
     },
     "QuickBlock.blockViewModel.showDialogMethod": {
       "kind": "method",
@@ -430,23 +432,23 @@
     },
     "DisableUpdates.appUpgradeManager.showDeprecatedDialogMethod": {
       "kind": "method",
-      "name": "",
-      "note": "owner soft-skipped on 197500"
+      "name": "a",
+      "note": "`e02.a(AppCompatActivity)`."
     },
     "DisableUpdates.appConfiguration.versionField": {
       "kind": "field",
-      "name": "",
-      "note": "AppConfiguration class moved; hook still hardcodes old FQCN | member not proven on 26.24.0 | member not proven on 26.24.0"
+      "name": "f",
+      "note": "`xv1.f = \"26.25.0.197500\"`."
     },
     "http.userSession.authTokenFlowField": {
       "kind": "field",
       "name": "B",
-      "note": "v5o StateFlow<String>; use when authTokenFlowMethod is empty"
+      "note": "`k6x.B = w6p StateFlow<String>; use when authTokenFlowMethod is empty`."
     },
     "http.userSession.rolesField": {
       "kind": "field",
       "name": "n",
-      "note": "joined L-Grindr-Roles string; restore after EnableUnlimited role injection"
+      "note": "`k6x.n = joined L-Grindr-Roles string; restored by EnableUnlimited I(List) hook`."
     },
     "http.client": {
       "kind": "class",
@@ -499,6 +501,244 @@
       "kind": "field",
       "name": "b",
       "note": "m2q.b holds the service interface Class"
+    },
+    "ProfileViews.ProfileRestService": {
+      "kind": "class",
+      "name": "djn",
+      "fingerprint": "v5/views/{profileId}",
+      "note": "197500 profile-view datasource; `g(profileId, ProfileViewsRequestV2)` POSTs `v5/views/{profileId}`."
+    },
+    "DisableUpdates.AppUpdateInfo": {
+      "kind": "class",
+      "name": "tz1",
+      "note": "Play Core AppUpdateInfo (R8); `a`=updateAvailability, `b`=installStatus, `a(int)`=isUpdateTypeAllowed."
+    },
+    "DisableUpdates.AppUpdateInfo.updateAvailabilityField": {
+      "kind": "field",
+      "name": "a",
+      "note": "`tz1.a` updateAvailability."
+    },
+    "DisableUpdates.AppUpdateInfo.isUpdateTypeAllowedMethod": {
+      "kind": "method",
+      "name": "a",
+      "note": "`tz1.a(int)` isUpdateTypeAllowed."
+    },
+    "DisableUpdates.playCoreRequestUpdateZzm": {
+      "kind": "class",
+      "name": "",
+      "fingerprint": "",
+      "note": "`com.google.android.play.core.appupdate.zzm` absent on 197500; requestUpdateInfo path removed."
+    },
+    "DisableUpdates.appConfiguration": {
+      "kind": "class",
+      "name": "xv1",
+      "note": "AppConfiguration (R8); `f`=versionName string."
+    },
+    "UnlimitedAlbums.Album": {
+      "kind": "class",
+      "name": "com.grindrapp.android.chat.domain.model.Album",
+      "note": "197500 chat Album model."
+    },
+    "UnlimitedAlbums.Album.albumId": {
+      "kind": "field",
+      "name": "a",
+      "note": "Album id."
+    },
+    "UnlimitedAlbums.Album.albumName": {
+      "kind": "field",
+      "name": "n",
+      "note": "Album name."
+    },
+    "UnlimitedAlbums.Album.profileId": {
+      "kind": "field",
+      "name": "b",
+      "note": "Owner profile id."
+    },
+    "UnlimitedAlbums.Album.createdAt": {
+      "kind": "field",
+      "name": "r",
+      "note": "Creation timestamp."
+    },
+    "UnlimitedAlbums.Album.updatedAt": {
+      "kind": "field",
+      "name": "s",
+      "note": "Update timestamp."
+    },
+    "UnlimitedAlbums.Album.content": {
+      "kind": "field",
+      "name": "d",
+      "note": "Album contents."
+    },
+    "UnlimitedAlbums.Album.albumViewable": {
+      "kind": "field",
+      "name": "k",
+      "note": "Viewable flag."
+    },
+    "UnlimitedAlbums.Album.viewableUntil": {
+      "kind": "field",
+      "name": "m",
+      "note": "Viewable until."
+    },
+    "UnlimitedAlbums.AlbumBrief": {
+      "kind": "class",
+      "name": "com.grindrapp.android.model.albums.AlbumBrief",
+      "note": "Album brief model."
+    },
+    "UnlimitedAlbums.AlbumBrief.albumId": {
+      "kind": "field",
+      "name": "a",
+      "note": "Album id."
+    },
+    "UnlimitedAlbums.AlbumBrief.profileId": {
+      "kind": "field",
+      "name": "b",
+      "note": "Owner profile id."
+    },
+    "UnlimitedAlbums.AlbumBrief.content": {
+      "kind": "field",
+      "name": "c",
+      "note": "Album contents."
+    },
+    "UnlimitedAlbums.AlbumBrief.albumViewable": {
+      "kind": "field",
+      "name": "e",
+      "note": "Viewable flag."
+    },
+    "UnlimitedAlbums.AlbumContent": {
+      "kind": "class",
+      "name": "com.grindrapp.android.chat.domain.model.AlbumContent",
+      "note": "Album content model."
+    },
+    "UnlimitedAlbums.AlbumContent.contentId": {
+      "kind": "field",
+      "name": "a",
+      "note": "Content id."
+    },
+    "UnlimitedAlbums.AlbumContent.contentType": {
+      "kind": "field",
+      "name": "b",
+      "note": "Content type."
+    },
+    "UnlimitedAlbums.AlbumContent.url": {
+      "kind": "field",
+      "name": "c",
+      "note": "Full-size URL."
+    },
+    "UnlimitedAlbums.AlbumContent.thumbUrl": {
+      "kind": "field",
+      "name": "e",
+      "note": "Thumbnail URL."
+    },
+    "UnlimitedAlbums.AlbumContent.coverUrl": {
+      "kind": "field",
+      "name": "f",
+      "note": "Cover URL."
+    },
+    "UnlimitedAlbums.AlbumsList": {
+      "kind": "class",
+      "name": "com.grindrapp.android.model.AlbumsList",
+      "note": "Albums list response."
+    },
+    "UnlimitedAlbums.AlbumsList.albums": {
+      "kind": "field",
+      "name": "a",
+      "note": "Albums list."
+    },
+    "UnlimitedAlbums.SharedAlbumsBrief": {
+      "kind": "class",
+      "name": "com.grindrapp.android.model.albums.SharedAlbumsBrief",
+      "note": "Shared albums brief."
+    },
+    "UnlimitedAlbums.SharedAlbumsBrief.albums": {
+      "kind": "field",
+      "name": "a",
+      "note": "Albums list."
+    },
+    "UnlimitedAlbums.SpankBankAlbum": {
+      "kind": "class",
+      "name": "",
+      "fingerprint": "",
+      "note": "model removed on 197500; replaced by SpankBankAlbumContent/FreshContent."
+    },
+    "UnlimitedAlbums.SpankBankAlbumContent": {
+      "kind": "class",
+      "name": "com.grindrapp.android.albums.spankbank.domain.model.SpankBankAlbumContent",
+      "note": "SpankBank album content model."
+    },
+    "UnlimitedAlbums.SpankBankAlbumContent.albumViewable": {
+      "kind": "field",
+      "name": "e",
+      "note": "Viewable flag."
+    },
+    "UnlimitedAlbums.FilteredSpankBankAlbumContent": {
+      "kind": "class",
+      "name": "com.grindrapp.android.albums.spankbank.domain.model.FilteredSpankBankAlbumContent",
+      "note": "Filtered SpankBank album content model."
+    },
+    "UnlimitedAlbums.FilteredSpankBankAlbumContent.albumViewable": {
+      "kind": "field",
+      "name": "e",
+      "note": "Viewable flag."
+    },
+    "UnlimitedAlbums.FreshContent": {
+      "kind": "class",
+      "name": "com.grindrapp.android.albums.data.model.fresh.FreshContent",
+      "note": "Fresh content model."
+    },
+    "UnlimitedAlbums.FreshContent.albumViewable": {
+      "kind": "field",
+      "name": "e",
+      "note": "Viewable flag."
+    },
+    "UnlimitedAlbums.HttpExceptionResponse": {
+      "kind": "class",
+      "name": "z5g",
+      "note": "`HttpExceptionResponse(httpCallException,httpRawErrorBody)`; field `b` = raw body."
+    },
+    "DisableBoosting.FAB_UI_MODEL.isVisibleField": {
+      "kind": "field",
+      "name": "a",
+      "note": "`rdc.a` isVisible."
+    },
+    "DisableBoosting.NAVBAR_CLASS.hiddenRouteName": {
+      "kind": "field",
+      "name": "StoreAndProfile",
+      "note": "HomeRoute subtype hidden from navbar; legacy `Store`."
+    },
+    "ProfileDetails.CASCADE_PROFILE_UI_DATA.profileIdField": {
+      "kind": "field",
+      "name": "a",
+      "note": "`is5.a` profileId."
+    },
+    "ProfileDetails.CASCADE_PROFILE_UI_DATA.isBoostingField": {
+      "kind": "field",
+      "name": "f",
+      "note": "`is5.f` isBoosting."
+    },
+    "ProfileDetails.CASCADE_PROFILE_UI_DATA.displayNameField": {
+      "kind": "field",
+      "name": "b",
+      "note": "`is5.b` displayName."
+    },
+    "ProfileDetails.CASCADE_PROFILE_UI_DATA.distanceField": {
+      "kind": "field",
+      "name": "c",
+      "note": "`is5.c` distance."
+    },
+    "ProfileDetails.CASCADE_PROFILE_UI_DATA.isRoamingField": {
+      "kind": "field",
+      "name": "h",
+      "note": "`is5.h` isRoaming."
+    },
+    "ProfileDetails.CASCADE_PROFILE_UI_DATA.distanceDisplayTextField": {
+      "kind": "field",
+      "name": "",
+      "note": "no field on 197500 is5."
+    },
+    "ProfileDetails.CASCADE_PROFILE_UI_DATA.refreshTimestampField": {
+      "kind": "field",
+      "name": "",
+      "note": "no field on 197500 is5."
     }
   },
   "hooks": {
@@ -516,7 +756,7 @@
     },
     "BanManagement": {
       "status": "partial",
-      "reason": "login ban capture adapted to q2j/mgb/z5g; legacy BannedFragment UI absent (Compose ban screen); deviceUtility unresolved"
+      "reason": "login ban capture adapted to q2j/mgb/z5g; ban screen is an Activity (BannedActivity), not Fragment/Compose; legacy BannedFragment UI skipped; deviceUtility unresolved"
     },
     "ChatIndicators": {
       "status": "mapped",
@@ -536,15 +776,15 @@
     },
     "DisableBoosting": {
       "status": "partial",
-      "reason": "gdo/hvb/l7f data-class fingerprints mismatch on 197500; 3 UI models may be stale"
+      "reason": "Radar=b2p, FAB=rdc (field a), navbar soft-skip (sfg route list, no SPV); RightNow FAB unresolved"
     },
     "DisableShuffle": {
       "status": "skipped",
       "reason": "fingerprint absent on this DEX (Cascade V2)"
     },
     "DisableUpdates": {
-      "status": "skipped",
-      "reason": "Play Core AppUpdateInfo absent; iz1 is not the update manager on 197500"
+      "status": "partial",
+      "reason": "AppUpdateInfo=tz1, forced-upgrade dialog=e02, AppConfiguration=xv1; forced-update E2E pending"
     },
     "EmptyCalls": {
       "status": "skipped",
@@ -584,11 +824,11 @@
     },
     "ProfileDetails": {
       "status": "skipped",
-      "reason": "ProfileViewState/ProfileBarView remaps absent on 197500"
+      "reason": "CascadeProfileUiData=is5 field path ready; ProfileBarView/ProfileViewState absent (hook stays skipped)"
     },
     "ProfileViews": {
-      "status": "skipped",
-      "reason": "com.grindrapp.android.api.ProfileRestService absent on 197500"
+      "status": "partial",
+      "reason": "197500 ProfileRestService=djn; v5/views/{profileId} suppressed via m2q; E2E pending"
     },
     "QuickBlock": {
       "status": "skipped",
@@ -603,8 +843,8 @@
       "reason": "initialized on 197500 debug build; release no-op remains FAIL debt"
     },
     "UnlimitedAlbums": {
-      "status": "skipped",
-      "reason": "AlbumsRestService remapped to s31, but SpankBankAlbum model removed; hook needs model adaptation"
+      "status": "partial",
+      "reason": "AlbumsRestService=s31; Album/AlbumBrief/AlbumContent field remaps; chat Album path adapted; SpankBank/Fresh unverified; E2E pending"
     },
     "UnlimitedProfiles": {
       "status": "skipped",

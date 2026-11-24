@@ -5,7 +5,6 @@ import dev.fatter.gpp.core.Logger
 import dev.fatter.gpp.core.mapping.MappingDictionary
 import dev.fatter.gpp.utils.compat.XposedHelpers.callMethod
 import dev.fatter.gpp.utils.compat.XposedHelpers.getObjectField
-import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.util.concurrent.ConcurrentHashMap
@@ -233,50 +232,5 @@ object RetrofitUtils {
                     transform(service)?.let { param.setResult(it) }
                 }
             }
-    }
-
-    fun createServiceProxy(
-        originalService: Any,
-        serviceClass: Class<*>,
-        blacklist: Array<String> = emptyArray()
-    ): Any {
-        val invocationHandler = Proxy.getInvocationHandler(originalService)
-        val successConstructor =
-            GrindrPlus.loadClass(SUCCESS_CLASS_NAME).constructors.firstOrNull()
-        return Proxy.newProxyInstance(
-            originalService.javaClass.classLoader,
-            arrayOf(serviceClass)
-        ) { proxy, method, args ->
-            if (successConstructor != null && (blacklist.isEmpty() || method.name in blacklist)) {
-                successConstructor.newInstance(Unit)
-            } else {
-                invocationHandler.invoke(proxy, method, args)
-            }
-        }
-    }
-
-    /**
-     * The HTTP methods are suspend funs (use continuations) and therefore will sometimes
-     * return COROUTINE_SUSPENDED constant instead of the actual result. Be sure to check
-     * if the returned value actually is a result and if not, just return it early.
-     * Hint: if (!result.isResult()) return result
-     */
-    fun hookService(
-        serviceClass: Class<*>,
-        invoke: (originalHandler: InvocationHandler, proxy: Any, method: Method, args: Array<Any?>) -> Any?
-    ) {
-        hookCreate { service ->
-            if (!serviceClass.isAssignableFrom(service.javaClass)) {
-                service
-            } else {
-                val invocationHandler = Proxy.getInvocationHandler(service)
-                Proxy.newProxyInstance(
-                    service.javaClass.classLoader,
-                    arrayOf(serviceClass)
-                ) { proxy, method, args ->
-                    invoke(invocationHandler, proxy, method, args)
-                }
-            }
-        }
     }
 }

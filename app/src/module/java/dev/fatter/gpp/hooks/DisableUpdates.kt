@@ -22,47 +22,152 @@ class DisableUpdates : Hook(
     // Play scrape (latest_play.json) — used to spoof "already latest"
     private val versionInfoEndpoint =
         "https://raw.githubusercontent.com/fatterdev/grindr-plus-plus/master/latest_play.json"
-    private val appUpdateInfo = "com.google.android.play.core.appupdate.AppUpdateInfo"
-    private val appUpdateZzm = "com.google.android.play.core.appupdate.zzm" // search for 'requestUpdateInfo(%s)'
-    private val appConfiguration = "com.grindrapp.android.platform.config.AppConfiguration"
+
+    /**
+     * Play Core AppUpdateInfo. 26.16.1 and older use the real
+     * `com.google.android.play.core.appupdate.AppUpdateInfo`
+     * (`updateAvailability()` / `isUpdateTypeAllowed(int)`); 26.25.0 (197500)
+     * R8-renames it to `tz1` with field `a` = updateAvailability and
+     * `a(int)` = isUpdateTypeAllowed.
+     */
+    private val appUpdateInfo: String
+        get() = MappingDictionary.resolveOptional(
+            "DisableUpdates.AppUpdateInfo",
+            "com.google.android.play.core.appupdate.AppUpdateInfo"
+        )
+    private val updateAvailabilityField: String
+        get() = MappingDictionary.resolveOptional(
+            "DisableUpdates.AppUpdateInfo.updateAvailabilityField",
+            "updateAvailability"
+        )
+    private val isUpdateTypeAllowedMethod: String
+        get() = MappingDictionary.resolveOptional(
+            "DisableUpdates.AppUpdateInfo.isUpdateTypeAllowedMethod",
+            "isUpdateTypeAllowed"
+        )
+    // requestUpdateInfo() on <=26.16.1; absent on 197500 (pack sets the key empty).
+    private val appUpdateZzm: String
+        get() = MappingDictionary.resolveOptional(
+            "DisableUpdates.playCoreRequestUpdateZzm",
+            "com.google.android.play.core.appupdate.zzm"
+        )
+    private val appConfiguration: String
+        get() = MappingDictionary.resolveOptional(
+            "DisableUpdates.appConfiguration",
+            "com.grindrapp.android.platform.config.AppConfiguration"
+        )
     private var versionCode: Int = 0
     private var versionName: String = ""
 
     override fun init() {
-        findClass(appUpdateInfo)
-            .hook("updateAvailability", HookStage.BEFORE) { param ->
-                param.setResult(1)
-            }
+        hookAppUpdateInfo()
+        hookForcedUpgradeDialog()
+        hookPlayCoreUpdateRequest()
 
-        findClass(appUpdateInfo)
-            .hook("isUpdateTypeAllowed", HookStage.BEFORE) { param ->
-                param.setResult(false)
-            }
+        Thread {
+            fetchLatestVersionInfo()
+        }.start()
+    }
 
+    /**
+     * 197500 exposes `updateAvailability` only as a field, so the value has to be
+     * forced from the constructor (1 = UPDATE_NOT_AVAILABLE). Older hosts expose
+     * it as a method and keep the original BEFORE hook.
+     */
+    private fun hookAppUpdateInfo() {
+        val className = appUpdateInfo
+        if (className.isEmpty()) {
+            logi("DisableUpdates: AppUpdateInfo soft-skip (empty remap)")
+            return
+        }
+
+        val clazz = runCatching { findClass(className) }.getOrElse { err ->
+            logi("DisableUpdates: AppUpdateInfo soft-skip (${err.message})")
+            return
+        }
+
+        val updateTypeAllowedMethod = isUpdateTypeAllowedMethod
+        if (updateTypeAllowedMethod.isEmpty()) {
+            logi("DisableUpdates: isUpdateTypeAllowed soft-skip (empty remap)")
+        } else {
+            runCatching {
+                clazz.hook(updateTypeAllowedMethod, HookStage.BEFORE) { param ->
+                    param.setResult(false)
+                }
+            }.onFailure { err ->
+                logi("DisableUpdates: isUpdateTypeAllowed hook failed (${err.message})")
+            }
+        }
+
+        val hasUpdateAvailabilityMethod = clazz.declaredMethods.any {
+            it.name == "updateAvailability" && it.parameterTypes.isEmpty()
+        }
+        if (hasUpdateAvailabilityMethod) {
+            runCatching {
+                clazz.hook("updateAvailability", HookStage.BEFORE) { param ->
+                    param.setResult(1)
+                }
+            }.onFailure { err ->
+                logi("DisableUpdates: updateAvailability hook failed (${err.message})")
+            }
+            return
+        }
+
+        val availabilityField = updateAvailabilityField
+        if (availabilityField.isEmpty()) {
+            logi("DisableUpdates: updateAvailabilityField soft-skip (empty remap)")
+            return
+        }
+
+        runCatching {
+            clazz.hookConstructor(HookStage.AFTER) { param ->
+                runCatching {
+                    setObjectField(param.thisObject(), availabilityField, 1)
+                }.onFailure { err ->
+                    logd("DisableUpdates: could not force $availabilityField (${err.message})")
+                }
+            }
+        }.onFailure { err ->
+            logi("DisableUpdates: AppUpdateInfo constructor hook failed (${err.message})")
+        }
+    }
+
+    private fun hookForcedUpgradeDialog() {
         val appUpgradeManager =
-            MappingDictionary.resolve("DisableUpdates.appUpgradeManager", "xa0")
-        val showDeprecatedDialogMethod = MappingDictionary.resolve(
+            MappingDictionary.resolveOptional("DisableUpdates.appUpgradeManager", "xa0")
+        val showDeprecatedDialogMethod = MappingDictionary.resolveOptional(
             "DisableUpdates.appUpgradeManager.showDeprecatedDialogMethod",
             "b"
         )
         if (appUpgradeManager.isEmpty() || showDeprecatedDialogMethod.isEmpty()) {
             logi("DisableUpdates: appUpgradeManager soft-skip (empty remap)")
-        } else {
-            findClass(appUpgradeManager) // showDeprecatedVersionDialog()
-                // search for '.setMessage(R.string.deprecation_message);'
-                .hook(showDeprecatedDialogMethod, HookStage.BEFORE) { param ->
-                    param.setResult(null)
-                }
+            return
         }
 
-        findClass(appUpdateZzm) // requestUpdateInfo()
-            .hook("zza", HookStage.BEFORE) { param ->
+        // 197500: e02#a(AppCompatActivity) owns the forced-upgrade dialog
+        // (R.string.deprecation_title / deprecation_message).
+        findClass(appUpgradeManager) // showDeprecatedVersionDialog()
+            // search for '.setMessage(R.string.deprecation_message);'
+            .hook(showDeprecatedDialogMethod, HookStage.BEFORE) { param ->
                 param.setResult(null)
             }
+    }
 
-        Thread {
-            fetchLatestVersionInfo()
-        }.start()
+    private fun hookPlayCoreUpdateRequest() {
+        val className = appUpdateZzm
+        if (className.isEmpty()) {
+            logi("DisableUpdates: playCoreRequestUpdateZzm soft-skip (empty remap)")
+            return
+        }
+
+        runCatching {
+            findClass(className) // requestUpdateInfo()
+                .hook("zza", HookStage.BEFORE) { param ->
+                    param.setResult(null)
+                }
+        }.onFailure { err ->
+            logi("DisableUpdates: playCoreRequestUpdateZzm hook failed (${err.message})")
+        }
     }
 
     private fun fetchLatestVersionInfo() {
@@ -110,26 +215,36 @@ class DisableUpdates : Hook(
         ).versionName.toString()
 
         if (compareVersions(versionName, currentVersion) > 0) {
+            val configurationClass = appConfiguration
             val versionField =
-                MappingDictionary.resolve("DisableUpdates.appConfiguration.versionField", "f")
-            if (versionField.isEmpty()) {
-                logi("DisableUpdates: versionField soft-skip (empty remap)")
+                MappingDictionary.resolveOptional("DisableUpdates.appConfiguration.versionField", "f")
+            if (configurationClass.isEmpty() || versionField.isEmpty()) {
+                logi("DisableUpdates: appConfiguration soft-skip (empty remap)")
             } else {
-                // AppConfiguration version field is `f` on 26.16.1 (was `d` on 25.20.0)
-                findClass(appConfiguration).hookConstructor(HookStage.AFTER) { param ->
-                    setObjectField(param.thisObject(), versionField, "$versionName.$versionCode")
+                // AppConfiguration version field is `f` on 26.16.1/26.25.0
+                // (was `d` on 25.20.0, `appVersion` on 26.17.x).
+                runCatching {
+                    findClass(configurationClass).hookConstructor(HookStage.AFTER) { param ->
+                        setObjectField(param.thisObject(), versionField, "$versionName.$versionCode")
+                    }
+                }.onFailure { err ->
+                    logi("DisableUpdates: appConfiguration hook failed (${err.message})")
                 }
             }
 
-            findClass(GrindrPlus.userAgent).hookConstructor(HookStage.AFTER) { param ->
-                param.thisObject().javaClass.declaredFields.forEach { field ->
-                    field.isAccessible = true
-                    val value = field.get(param.thisObject())
-                    if (value is String && value.startsWith("grindr3/")) {
-                        field.set(param.thisObject(), "grindr3/$versionName.$versionCode;$versionCode;")
-                        return@forEach
+            runCatching {
+                findClass(GrindrPlus.userAgent).hookConstructor(HookStage.AFTER) { param ->
+                    param.thisObject().javaClass.declaredFields.forEach { field ->
+                        field.isAccessible = true
+                        val value = field.get(param.thisObject())
+                        if (value is String && value.startsWith("grindr3/")) {
+                            field.set(param.thisObject(), "grindr3/$versionName.$versionCode;$versionCode;")
+                            return@forEach
+                        }
                     }
                 }
+            }.onFailure { err ->
+                logi("DisableUpdates: userAgent hook failed (${err.message})")
             }
         } else {
             logd("Current version is up-to-date: $versionName ($versionCode)")
