@@ -157,7 +157,7 @@ distanceText/refreshTimestamp explicitly empty).
 - `:app:assembleAlloyDebug` and `:app:testAlloyDebugUnitTest` green.
 - `validate_mapping_packs.py --assets-dir app/src/module/assets/mappings` PASS
   (142 symbols, 52 soft-skipped).
-- APK `gpp_v5.0.0-dev-5810a1a-alloy-debug.apk` embeds the exact pack
+- APK `gpp_v5.0.0-dev-186af9f-alloy-debug.apk` embeds the exact pack
   (SHA-256 `44d8dd63…`); both pack copies and both catalogs are identical.
 - Static check: zero class symbols with a non-empty `TypeName(` fingerprint
   whose prefix differs from the mapped name.
