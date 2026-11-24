@@ -154,27 +154,55 @@ distanceText/refreshTimestamp explicitly empty).
 
 ### Verification (2026-11-24)
 
+Static/build:
+
 - `:app:assembleAlloyDebug` and `:app:testAlloyDebugUnitTest` green.
 - `validate_mapping_packs.py --assets-dir app/src/module/assets/mappings` PASS
   (142 symbols, 52 soft-skipped).
-- APK `gpp_v5.0.0-dev-186af9f-alloy-debug.apk` embeds the exact pack
+- APK `gpp_v5.0.0-dev-e3be434-alloy-debug.apk` embeds the exact pack
   (SHA-256 `44d8dd63…`); both pack copies and both catalogs are identical.
 - Static check: zero class symbols with a non-empty `TypeName(` fingerprint
   whose prefix differs from the mapped name.
-- No device E2E this round (Genymotion/gmtool not available on the host).
-  Expected runtime: `InstanceManager hooked 4/5 [y4x,k6x,ot9,fde]`,
-  `httpClient` initialized, `Fetching own user ID...`.
+
+Runtime (Genymotion SaaS, Android 14 arm64, Grindr 197500; recipe
+`gpp-a14-197500-alloy-http-model-verified`,
+`0469d07e-fb8f-4115-9765-43f7b98b8383`):
+
+- `InstanceManager hooked 4/5 classes: y4x, k6x, ot9, fde` — the three HTTP
+  bootstrap classes are now the real ones.
+- `HTTP: invocation hook installed on m2q#invoke`; interceptors registered for
+  `q2j`, `s31`, `djn`, `yz6`, `ujm`.
+- `Fetching own user ID...` followed by
+  `Intercepting request to: https://grindr.mobi/v5/me/profile` — `httpClient`
+  is initialized.
+- Opening a profile produced `HTTP: djn#g` and
+  `ProfileViews: suppressed POST v5/views/{profileId}` (four calls).
+- `HTTP: s31#h` / `s31#x` are intercepted without exceptions.
+- Hook summary: `enabled=7, partial=6, skipped=15, disabled=1, failed=0,
+  total=29`.
+- No `FATAL EXCEPTION` and no `UninitializedPropertyAccessException`.
+
+The runtime pass also exposed a global `HookAdapter` bug: `Invoker.invoke` is
+Java varargs, but the args array was passed as one vararg element, so every
+original call with more than one parameter failed with
+`Wrong number of arguments; expected N, got 1`. Fixed in `e3be434` by
+spreading the array; `RetrofitUtils` passes the proxy-handler triple
+explicitly.
 
 ## Remaining work
 
-- Device E2E for the HTTP bootstrap (`/block`, `/favorite`, `/location`) and for
-  `ProfileViews`, `UnlimitedAlbums`, `DisableUpdates`.
+- `DisableUpdates` forced-update path still needs a device E2E (no dialog was
+  triggered in this pass); `ProfileViews` is verified client-side only (the
+  server-side view record was not checked).
+- `UnlimitedAlbums` intercepts `s31#h/x`; the album-open path (`s31#d`) was
+  not exercised because the profiles available in the lab grid had no albums,
+  and the SpankBank/Fresh content models are not runtime-verified.
 - `core.grindrLocationProvider` is still `fde`, a coroutine continuation on
   197500; the real provider is not proven.
 - `ProfileDetails` stays skipped until `ProfileBarView`/`ProfileViewState`
   surfaces are guarded/mapped.
 - `BanManagement` UI needs the `BannedActivity` hook (or a GPP-owned dialog);
-  login capture is already correct.
+  login capture is already correct but not exercised (needs a ban).
 - `FeatureGranting.settingDistanceVisibilityViewModel` (`ahs`) and
   `ProfileDetails.CASCADE_PROFILE_UI_DATA` (`is5`) have empty fingerprints;
   a `struct:` hash generator is needed to validate them.
