@@ -156,6 +156,19 @@ object MappingDictionary {
         return symbol.name
     }
 
+    /**
+     * Like [resolve], but a key that is absent from the active pack uses [fallback].
+     * A key present with an empty name is an explicit soft-skip and stays empty.
+     *
+     * Use this for optional keys introduced after older packs were published
+     * (e.g. the 26.25.0 HTTP stack), so old packs keep their compile-time literals.
+     */
+    fun resolveOptional(key: String, fallback: String): String {
+        val pack = active ?: return fallback
+        val symbol = pack.symbols[key] ?: return fallback
+        return symbol.name
+    }
+
     fun className(key: String): String =
         active?.symbols?.get(key)?.name.orEmpty()
 
