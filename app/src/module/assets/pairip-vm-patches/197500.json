@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "versionCode": 197500,
+  "programs": [
+    {
+      "name": "t0egBZtxar30wj6o",
+      "length": 452278,
+      "magic": "0049415002000000",
+      "sha256": "c519250d7810a7cea039f0d4f75adc3dd08e64ed3aa62eb9eea98a6e15c202c4",
+      "fnv1a64Before": "4d4bf9d9fa357a4b",
+      "fnv1a64After": "fc3e420b8e8cf8ec",
+      "patches": [
+        {
+          "offset": 377229,
+          "original": "7d",
+          "replacement": "7c",
+          "why": "INERT validation entry (never-read byte); not the functional branch"
+        }
+      ]
+    }
+  ]
+}

@@ -31,6 +31,7 @@ import dev.fatter.gpp.core.http.Client
 import dev.fatter.gpp.core.http.Interceptor
 import dev.fatter.gpp.core.mapping.MappingDictionary
 import dev.fatter.gpp.debug.AgentDebugLog
+import dev.fatter.gpp.lab.GridLab
 import dev.fatter.gpp.hooks.MapTeleport
 import dev.fatter.gpp.persistence.GPDatabase
 import dev.fatter.gpp.ui.DialogManager
@@ -192,6 +193,7 @@ object GrindrPlus {
             }
 
             Config.initialize(application.packageName)
+            Config.setRuntimeHostVersionCode(versionCode)
         }
 
         val newModule = File(context.filesDir, "grindrplus.dex")
@@ -294,6 +296,7 @@ object GrindrPlus {
                 hookManager.cleanupAll()
             }
         }
+        runCatching { GridLab.cleanup() }
         isInitialized = false
         isMainInitialized = false
         Logger.i("cleanupForHotReload: ready for new module generation", LogSource.MODULE)
@@ -396,6 +399,15 @@ object GrindrPlus {
             )
             // Soft-check JADX / structural fingerprints against loaded classes.
             MappingDictionary.validateActiveFingerprints(application.classLoader)
+            if (BuildConfig.DEBUG) {
+                MappingDictionary.logStructuralHashes(
+                    application.classLoader,
+                    listOf(
+                        "ProfileDetails.CASCADE_PROFILE_UI_DATA",
+                        "FeatureGranting.settingDistanceVisibilityViewModel",
+                    ),
+                )
+            }
             AnonymousTelemetry.recordPackLoad(versionCode, "loaded", true)
             return true
         }
@@ -481,6 +493,7 @@ object GrindrPlus {
             AlloyDexKit.ensureInitialized(context)
         }
         hookManager.init()
+        GridLab.installIfEnabled(context)
         // Always-on, no Settings toggle. Soft-skips when the mapping pack lacks keys.
         MapTeleport.install()
         isMainInitialized = true

@@ -39,6 +39,7 @@ class LSPatchIntegratedBackend : PatchBackend {
         keyPassword: String,
         customMapsApiKey: String?,
         embedModule: Boolean,
+        injectDex: Boolean,
         print: Print,
     ) {
         if (inputApks.isEmpty()) {
@@ -72,25 +73,37 @@ class LSPatchIntegratedBackend : PatchBackend {
 
         print("Using mod file: ${modFile.absolutePath}")
         print("Using keystore: ${keyStore.absolutePath}")
+        if (injectDex) {
+            print("LSPatch: in-place DEX injection enabled (--injectdex)")
+        }
 
         ensureResourcesArscAlignment(print)
 
         withContext(Dispatchers.IO) {
-            val cli = LSPatch(
-                *apkFilePaths,
-                "-o", outputDir.absolutePath,
-                // Level 2's DEX rewrite corrupts Compose interface static
-                // methods (DrawScope) on 26.16.1; level 1 keeps the clone
-                // launchable while still spoofing the package signature.
-                "-l", "1",
-                "-f",
-                "-v",
-                "-m", modFile.absolutePath,
-                "-k", keyStore.absolutePath,
-                keyStorePassword,
-                keyAlias,
-                keyPassword,
-            )
+            val args = apkFilePaths.toMutableList().apply {
+                addAll(
+                    listOf(
+                        "-o", outputDir.absolutePath,
+                        // Level 2's DEX rewrite corrupts Compose interface static
+                        // methods (DrawScope) on 26.16.1; level 1 keeps the clone
+                        // launchable while still spoofing the package signature.
+                        "-l", "1",
+                        "-f",
+                        "-v",
+                        "-m", modFile.absolutePath,
+                        "-k", keyStore.absolutePath,
+                        keyStorePassword,
+                        keyAlias,
+                        keyPassword,
+                    ),
+                )
+            }
+            if (injectDex) {
+                // Keep the original classes*.dex in the outer wrapper instead of
+                // only in the nested assets/lspatch/origin.apk copy (lab-only).
+                args.add("--injectdex")
+            }
+            val cli = LSPatch(*args.toTypedArray())
             ApkPatcher(logger, cli.toSpec()).patch()
         }
 

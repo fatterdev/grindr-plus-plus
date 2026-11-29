@@ -4,6 +4,93 @@ plugins {
     alias(libs.plugins.compose.compiler)
 }
 
+// LAB ONLY: PairIP StartupLauncher.launch stub diagnostic (docs/lab/pairip/LAB_STARTUP_STUB.md).
+// Off by default; opt in with -Pgpp.pairipLabStubStartupLauncher=true for a lab Manager build.
+val pairIpLabStubStartupLauncher = providers.gradleProperty("gpp.pairipLabStubStartupLauncher")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+// LAB ONLY: skip the SignatureCheck/LicenseClient DEX stubs to test whether the
+// native VM crash is a DEX-integrity reaction. Off by default.
+val pairIpLabSkipIntegrityStubs = providers.gradleProperty("gpp.pairipLabSkipIntegrityStubs")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+// LAB ONLY: hold one dummy fd before PairIP's VMRunner opens the base-APK ZipFile,
+// shifting the VM's /proc/self/fd/N by one (197500 selector test). Off by default.
+val pairIpLabFdShift = providers.gradleProperty("gpp.pairipLabFdShift")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+// LAB ONLY: runtime port of the four pairipfix Java hook groups (197500 E2E).
+// Pair with -Pgpp.pairipLabSkipIntegrityStubs=true for a clean A/B (no DEX stubs).
+val pairIpLabPairipfix = providers.gradleProperty("gpp.pairipLabPairipfix")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+// LAB ONLY: in-memory PairIP VM program patch (197500). Hooks VmDecryptor.decrypt
+// AFTER / VMRunner.executeVM BEFORE and applies a versionCode-keyed byte patch to
+// the VM program array. Experimental clone profile: enabled by default,
+// clone-only at runtime (stock + Vector never installs it).
+// Experimental clone profile: the VM patch is enabled by default but only
+// installs in the clone process (pkg != com.grindrapp.android); see
+// GppXposedModule. Stock + Vector never installs it.
+val pairIpLabVmPatch = providers.gradleProperty("gpp.pairipLabVmPatch")
+    .map { it.toBoolean() }
+    .getOrElse(true)
+
+// LAB ONLY: feed the stock Play APK to the VM's native APK check via fd 66.
+val pairIpLabStockApkFd = providers.gradleProperty("gpp.pairipLabStockApkFd")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+// LAB ONLY (197500): load libpairipcore.so from the Play-signed stock split
+// (donor lib) instead of the clone's own split, via a Runtime.loadLibrary0
+// redirect + nativeLoad. Tests whether the VM keys on the lib's backing APK
+// signing block. Experimental clone profile: enabled by default, clone-only at
+// runtime (stock + Vector never installs it).
+// Experimental clone profile: the donor lib is enabled by default but only
+// installs in the clone process (pkg != com.grindrapp.android).
+val pairIpLabDonorLib = providers.gradleProperty("gpp.pairipLabDonorLib")
+    .map { it.toBoolean() }
+    .getOrElse(true)
+
+// LAB ONLY: dump PairIP static String bags from the stock app (Vector/Alloy) to
+// <external files>/pairip-seeds-197500.json for the StartupLauncher-stub path.
+val pairIpLabDumpSeeds = providers.gradleProperty("gpp.pairipLabDumpSeeds")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+// LAB ONLY: seed the 197500 PairIP string bags from the stock dump when the startup
+// VM is skipped (picarica StartupLauncher.launch return-void path).
+val pairIpLabStringSeeds197500 = providers.gradleProperty("gpp.pairipLabStringSeeds197500")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+// LAB ONLY: prepend super.onCreate() to the PairIP-virtualized HomeActivity /
+// ProxyBillingActivity onCreate bridges (pre-PairIP 179451 reference).
+val pairIpLabDeVirtualize = providers.gradleProperty("gpp.pairipLabDeVirtualize")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+// LAB ONLY: seccomp /proc/self/maps sanitizer for the PairIP native VM. Hides
+// injected mappings from the VM's maps/smaps/map_files view. Off by default.
+val pairIpLabMapsSanitizer = providers.gradleProperty("gpp.pairipLabMapsSanitizer")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+// LAB ONLY: discovery mode. Log every /proc open/readlinkat with its result
+// instead of sanitizing. Off by default.
+val pairIpLabMapsLog = providers.gradleProperty("gpp.pairipLabMapsLog")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
+// LAB ONLY: load the Alloy/embed module into the host but install no hooks. Isolates
+// "module code mapped in the process" from "module hooks" for the PairIP VM check.
+val alloyLabMinimal = providers.gradleProperty("gpp.alloyLabMinimal")
+    .map { it.toBoolean() }
+    .getOrElse(false)
+
 android {
     namespace = "dev.fatter.gpp"
     // libxposed service/interface 102.0.0 require compileSdk ≥ 37 (ADR 0008).
@@ -19,6 +106,83 @@ android {
         targetSdk = 34
         versionCode = 17
         versionName = "5.0.0-dev-$gitCommitHash"
+        // LAB ONLY: false for every product build unless the Gradle property is set.
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_STUB_STARTUP_LAUNCHER",
+            pairIpLabStubStartupLauncher.toString(),
+        )
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_SKIP_INTEGRITY_STUBS",
+            pairIpLabSkipIntegrityStubs.toString(),
+        )
+        // LAB ONLY: fd-shift shim for the 197500 PairIP VM selector test.
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_FD_SHIFT",
+            pairIpLabFdShift.toString(),
+        )
+        // LAB ONLY: pairipfix runtime Java hook groups (197500 E2E).
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_PAIRIPFIX",
+            pairIpLabPairipfix.toString(),
+        )
+        // LAB ONLY: in-memory PairIP VM program patch (versionCode-keyed pack).
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_VM_PATCH",
+            pairIpLabVmPatch.toString(),
+        )
+        // LAB ONLY: feed the stock Play APK to the VM's native APK check via fd 66.
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_STOCK_APK_FD",
+            pairIpLabStockApkFd.toString(),
+        )
+        // LAB ONLY: donor lib — load libpairipcore.so from the Play-signed stock split.
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_DONOR_LIB",
+            pairIpLabDonorLib.toString(),
+        )
+        // LAB ONLY: dump PairIP static String bags from the stock app.
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_DUMP_SEEDS",
+            pairIpLabDumpSeeds.toString(),
+        )
+        // LAB ONLY: seed the 197500 PairIP string bags (StartupLauncher stub path).
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_STRING_SEEDS_197500",
+            pairIpLabStringSeeds197500.toString(),
+        )
+        // LAB ONLY: prepend super.onCreate() to the VM onCreate bridges.
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_DE_VIRTUALIZE",
+            pairIpLabDeVirtualize.toString(),
+        )
+        // LAB ONLY: seccomp maps/smaps sanitizer for the PairIP native VM.
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_MAPS_SANITIZER",
+            pairIpLabMapsSanitizer.toString(),
+        )
+        // LAB ONLY: log /proc open/readlinkat results (discovery mode).
+        buildConfigField(
+            "boolean",
+            "PAIRIP_LAB_MAPS_LOG",
+            pairIpLabMapsLog.toString(),
+        )
+        // LAB ONLY: module loaded but no hooks installed.
+        buildConfigField(
+            "boolean",
+            "ALLOY_LAB_MINIMAL",
+            alloyLabMinimal.toString(),
+        )
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

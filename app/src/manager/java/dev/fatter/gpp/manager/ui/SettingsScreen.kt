@@ -63,6 +63,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.net.toUri
 import dev.fatter.gpp.core.Config
 import dev.fatter.gpp.manager.settings.ButtonSetting
+import dev.fatter.gpp.manager.settings.InfoSetting
 import dev.fatter.gpp.manager.settings.KeyboardType
 import dev.fatter.gpp.manager.settings.Setting
 import dev.fatter.gpp.manager.settings.SettingGroup
@@ -328,6 +329,7 @@ fun ImprovedSettingItem(
         is TextSetting -> ImprovedTextSetting(setting) { onSettingChanged() }
         is TextSettingWithButtons -> ImprovedTextSettingWithButtons(setting) { onSettingChanged() }
         is ButtonSetting -> ImprovedButtonSetting(setting)
+        is InfoSetting -> ImprovedInfoSetting(setting)
     }
 }
 
@@ -781,7 +783,40 @@ fun ImprovedButtonSetting(setting: ButtonSetting) {
             ),
             modifier = Modifier.padding(start = 16.dp)
         ) {
-            Text("Open")
+            Text(setting.label)
+        }
+    }
+}
+
+@Composable
+fun ImprovedInfoSetting(setting: InfoSetting) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = setting.title,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = setting.description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
+        setting.status?.let { status ->
+            Text(
+                text = status,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(start = 16.dp)
+            )
         }
     }
 }

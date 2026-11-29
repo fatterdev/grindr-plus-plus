@@ -14,6 +14,7 @@ class PatchApkStep(
     private val keyStore: File,
     private val customMapsApiKey: String?,
     private val embedLSPatch: Boolean = true,
+    private val injectDex: Boolean = false,
     patchBackend: PatchBackend = LSPatchIntegratedBackend(),
 ) : BaseStep() {
     override val name = "Patching Grindr APK"
@@ -32,6 +33,7 @@ class PatchApkStep(
             keyPassword = LSPatchIntegratedBackend.DEFAULT_KEY_PASSWORD,
             customMapsApiKey = customMapsApiKey,
             embedModule = embedLSPatch,
+            injectDex = injectDex,
             print = print,
         )
     }

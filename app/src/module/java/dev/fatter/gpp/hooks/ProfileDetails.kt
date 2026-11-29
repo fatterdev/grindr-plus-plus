@@ -14,6 +14,7 @@ import dev.fatter.gpp.core.Utils.calculateBMI
 import dev.fatter.gpp.core.Utils.h2n
 import dev.fatter.gpp.core.Utils.w2n
 import dev.fatter.gpp.core.logw
+import dev.fatter.gpp.core.mapping.MappingDictionary
 import dev.fatter.gpp.debug.AgentDebugLog
 import dev.fatter.gpp.ui.Utils.copyToClipboard
 import dev.fatter.gpp.ui.Utils.formatEpochSeconds
@@ -36,17 +37,49 @@ class ProfileDetails : Hook(
 
     @SuppressLint("DefaultLocale")
     override fun init() {
-        // ServerDrivenCascadeCacheState removed — track boosting from CascadeProfileUiData ctor
-        runCatching {
-            findClass(Obfuscation.G.ProfileDetails.CASCADE_PROFILE_UI_DATA)
-                .hookConstructor(HookStage.AFTER) { param ->
-                    val profile = param.thisObject()
-                    if (callMethod(profile, "isBoosting") as Boolean) {
-                        boostedProfilesList += callMethod(profile, "getProfileId") as String
+        // ServerDrivenCascadeCacheState removed — track boosting from CascadeProfileUiData ctor.
+        // 197500 CascadeProfileUiData is a data class with public fields and no getters, so the
+        // read side is pack-driven (empty key → legacy method path).
+        val cascadeUiData = Obfuscation.G.ProfileDetails.CASCADE_PROFILE_UI_DATA
+        if (cascadeUiData.isEmpty()) {
+            logw("ProfileDetails CASCADE_PROFILE_UI_DATA soft-skip (empty remap)")
+        } else {
+            val profileIdField = MappingDictionary.resolveOptional(
+                "ProfileDetails.CASCADE_PROFILE_UI_DATA.profileIdField",
+                ""
+            )
+            val isBoostingField = MappingDictionary.resolveOptional(
+                "ProfileDetails.CASCADE_PROFILE_UI_DATA.isBoostingField",
+                ""
+            )
+            runCatching {
+                findClass(cascadeUiData)
+                    .hookConstructor(HookStage.AFTER) { param ->
+                        val profile = param.thisObject()
+                        // A missing field/getter must never abort the host constructor.
+                        runCatching {
+                            val isBoosting = if (isBoostingField.isNotEmpty()) {
+                                getObjectField(profile, isBoostingField) as? Boolean ?: false
+                            } else {
+                                callMethod(profile, "isBoosting") as? Boolean ?: false
+                            }
+                            if (isBoosting) {
+                                val profileId = if (profileIdField.isNotEmpty()) {
+                                    getObjectField(profile, profileIdField) as? String
+                                } else {
+                                    callMethod(profile, "getProfileId") as? String
+                                }
+                                if (!profileId.isNullOrEmpty()) {
+                                    boostedProfilesList += profileId
+                                }
+                            }
+                        }.onFailure {
+                            logw("ProfileDetails cascade ctor read: ${it.message}")
+                        }
                     }
-                }
-        }.onFailure {
-            logw("ProfileDetails CascadeProfileUiData: ${it.message}")
+            }.onFailure {
+                logw("ProfileDetails CascadeProfileUiData: ${it.message}")
+            }
         }
 
         val blockedObserver = Obfuscation.G.ProfileDetails.BLOCKED_PROFILES_OBSERVER
@@ -80,7 +113,11 @@ class ProfileDetails : Hook(
             }
         }
 
-        findClass(Obfuscation.G.ProfileDetails.PROFILE_BAR_VIEW).hook("setProfile", HookStage.BEFORE) { param ->
+        val profileBarView = Obfuscation.G.ProfileDetails.PROFILE_BAR_VIEW
+        if (profileBarView.isEmpty()) {
+            logw("ProfileDetails PROFILE_BAR_VIEW soft-skip (empty remap)")
+        } else runCatching {
+            findClass(profileBarView).hook("setProfile", HookStage.BEFORE) { param ->
             val profileId = getObjectField(param.arg(0), "profileId") as String
             // #region agent log
             AgentDebugLog.log(
@@ -198,6 +235,9 @@ class ProfileDetails : Hook(
                 }
                 tv.setOnClickListener(showHiddenDetails)
             }
+        }
+        }.onFailure {
+            logw("ProfileDetails PROFILE_BAR_VIEW: ${it.message}")
         }
 
         // iq3.c(double, approx, show, special, abbreviated, isFeet?) — isFeet null → SettingsPref.b()

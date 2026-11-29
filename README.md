@@ -24,6 +24,13 @@ The phoenix/mask is the product mark: a masked head, ready to take them all. Gri
 
 **Ver.5 direction:** version-agnostic module driven by **mapping packs** (schema v2), soft-fail hooks, Settings↔runtime truthfulness, and **Morphe A** rootless install (export Play-installed Grindr → Grindr++ clone → LSPatch). Pack catalog: `mapping-packs/index.json`. Vision: [docs/vision.md](docs/vision.md).
 
+**Runtime PairIP engine (kernel >=5):** the module ships a pack-driven seccomp
+user-notification engine (`assets/pairip-engine/<versionCode>.json`). On kernel
+<5 it reports `backend=unsupported` and does not install (no trap/SIGSYS
+fallback). GrindMod shows the truthful state (`applied`, `unsupported`,
+`disabled`, `not running`); hook runtime states are version-stamped so a state
+from a previous Grindr build is not shown as current.
+
 **Mapping packs:** JSON per `versionCode` under `app/src/main/assets/mappings/` (bundled offline) **and** remotely from GitHub `mapping-packs/` so a new Grindr build can get a remapped pack **without** a full module APK rebuild. Loader: `MappingDictionary` — remote → device cache → assets → literals (soft-fail; active pack does not fall back to wrong-version literals). Details: [docs/remote-mapping-packs.md](docs/remote-mapping-packs.md).
 
 This module is **not** affiliated with Grindr LLC. Use at your own risk.
@@ -31,6 +38,10 @@ This module is **not** affiliated with Grindr LLC. Use at your own risk.
 ## State now
 
 - Dual APK: **Morphe** (GrindMod Manager + Install → Grindr++ clone — not a Vector module) and **Alloy** (GrindMod + Vector; Settings modding toggle).
+- **Runtime PairIP engine (>=5.0):** pack-driven seccomp user-notification sanitizer; `applied` on stock+Vector, `unsupported` on kernel <5. The status is published by the module and shown truthfully by GrindMod.
+- **Settings truthfulness:** hook runtime states are version-stamped; `skipped`/`partial`/`failed` and `restart Grindr to apply` are surfaced instead of silent toggles.
+- **Map teleport:** selecting a location on the map performs a real teleport (new in this release).
+- **Experimental clone profile:** the rootless clone engine ships with the PairIP VM-patch and donor-lib hooks enabled, **clone-only** (the stock+Vector process never installs them). The clone remains lab-only on 197500: the native VM checks the installed APK signature, so a re-signed clone still fails at 161981.
 - Install screen driven by a server-side **availability matrix**: installed host first, downloadable versions below, honest working / not-working states per delivery.
 - Remote mapping packs so version jumps do not always need a new APK.
 - In-app **News** = wiki CTA + GitHub Releases (no Telegram feed).
@@ -51,11 +62,29 @@ Compatibility is **pack-driven** per installed Grindr `versionCode` (catalog: `m
 
 **Which file to download:** release assets are signed APKs built from the tag — `gpp_v5.0.0-dev-<sha>-morphe-release.apk` (rootless Manager), `...-alloy-release.apk` (rooted module) and `...-embed-release.apk` (the module payload that GrindMod downloads automatically and feeds to LSPatch: **not an app, do not install it**). Debug APKs are CI artifacts only; do not use them to update an installed app.
 
+## Compatibility
+
+| Path | State |
+|---|---|
+| Kernel >=5 + Play stock + Vector (Alloy) | **Product path**; runtime engine `applied`; stock green |
+| Kernel <5 | **Unsupported**; the engine reports `unsupported` and does not install |
+| Rootless clone 179451 | Working (verified) |
+| Rootless clone 194910 / 197500 | **Lab-only / blocked** by the PairIP native signature check; the experimental VM-patch + donor-lib hooks are included but do not bypass it |
+
+The runtime engine is **kernel >=5 only**. There is no trap/SIGSYS fallback for
+pre-5.0 kernels; those devices get the truthful `unsupported` state.
+
 ## Installation
 
 > **Migration note (Ver.5 namespace change):** GrindMod APKs now use the `dev.fatter.gpp.*` applicationIds (`dev.fatter.gpp.morphe`, `dev.fatter.gpp.alloy`). The new app id means the system treats it as a different app: **uninstall the old `com.gpp.*` build before installing the new one** — this also deletes the old app's local data (settings, block log, saved phrases, and the cache-held clone-signing key), so back up anything you need first. Existing Morphe clones stay bound to the old Manager (bridge + signing key) and cannot be updated by the new one: after installing the new Manager, **recreate the Grindr++ clone** via GrindMod → **Install**. For Alloy (Vector/LSPosed), re-open the module manager afterwards and re-confirm Grindr is in scope for `dev.fatter.gpp.alloy`.
 
-### Rootless (Ver.5 / Morphe A — recommended product path)
+### Rootless (Morphe A — lab / per-version clone)
+
+> **Product note:** the release path is **stock + Vector (Alloy)**. The rootless
+> clone is lab-only on 197500: the PairIP native VM verifies the installed APK
+> signature and a re-signed clone fails at 161981. The clone engine experiments
+> (VM patch + donor lib) are included for per-version lab work; they do not make
+> the 197500 clone work. On 179451 the rootless clone is verified.
 
 1. Install **stock Grindr** from the Play Store.
 2. Install the **Morphe** release APK (`gpp_v5.0.0-dev-<sha>-morphe-release.apk`) from [Releases](https://github.com/fatterdev/grindr-plus-plus/releases).
@@ -66,7 +95,7 @@ Details: [docs/morphe-a.md](docs/morphe-a.md), [docs/manager-ui-lspatch.md](docs
 
 ### Root (Vector — Alloy APK)
 
-**Requirements:** Magisk / KernelSU + [JingMatrix/Vector](https://github.com/JingMatrix/Vector) (API 102 / Vector ≥ 2.2).
+**Requirements:** Magisk / KernelSU + [JingMatrix/Vector](https://github.com/JingMatrix/Vector) (API 102 / Vector ≥ 2.2). Kernel **>=5** is required for the runtime PairIP engine; on kernel <5 the engine reports `unsupported` and does not install.
 
 1. Install the **Alloy** release APK (`gpp_v5.0.0-dev-<sha>-alloy-release.apk`) from [Releases](https://github.com/fatterdev/grindr-plus-plus/releases).
 2. Install stock Grindr (mapping pack required for your `versionCode`).
@@ -117,6 +146,8 @@ Some hooks are **skipped** or **partial** when the DEX fingerprint is gone — s
 
 ## Known issues (notable)
 
+- **Kernel <5:** the runtime PairIP engine is unsupported (reports `unsupported`); there is no trap/SIGSYS fallback.
+- **Rootless clone 197500:** blocked by the PairIP native signature check; the clone experiments are lab-only. The 179451 rootless clone is verified.
 - **Incognito:** unstable / turns itself off.
 - **“Viewed Me”:** server-side, not modifiable.
 - **Boost / Roaming:** disabled by default; re-enable by turning off the “Disable Boosting” hook.

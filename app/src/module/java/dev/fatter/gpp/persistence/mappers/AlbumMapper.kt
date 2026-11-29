@@ -2,27 +2,51 @@ package dev.fatter.gpp.persistence.mappers
 
 import dev.fatter.gpp.GrindrPlus
 import dev.fatter.gpp.core.Logger
+import dev.fatter.gpp.core.mapping.MappingDictionary
 import dev.fatter.gpp.persistence.model.AlbumContentEntity
 import dev.fatter.gpp.persistence.model.AlbumEntity
 import dev.fatter.gpp.utils.compat.XposedHelpers.getObjectField
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.lang.Long.parseLong
-
-private val dateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
 
 private const val ALBUM_CLASS = "com.grindrapp.android.chat.domain.model.Album"
 private const val ALBUM_BRIEF_CLASS = "com.grindrapp.android.model.albums.AlbumBrief"
 private const val ALBUM_CONTENT_CLASS = "com.grindrapp.android.chat.domain.model.AlbumContent"
 
+/**
+ * Pack-driven field name for a model property. [legacy] is used when the active pack has no
+ * entry for [key], so older packs keep working. An empty resolution is an explicit pack skip:
+ * throw instead of persisting a placeholder row built from bogus data.
+ */
+private fun mappedField(key: String, legacy: String): String {
+    val resolved = MappingDictionary.resolveOptional(key, legacy)
+    if (resolved.isEmpty()) {
+        throw IllegalStateException("AlbumMapper: empty remap for $key")
+    }
+    return resolved
+}
+
 fun Any.asAlbumToAlbumEntity(): AlbumEntity {
     return try {
-        val id = getObjectField(this, "albumId") as Long
-        val name = getObjectField(this, "albumName") as String?
-        val profileId = getObjectField(this, "profileId") as Long
-        val createdAt = getObjectField(this, "createdAt") as String
-        val updatedAt = getObjectField(this, "updatedAt") as String
+        val id = getObjectField(
+            this,
+            mappedField("UnlimitedAlbums.Album.albumId", "albumId")
+        ) as Long
+        val name = getObjectField(
+            this,
+            mappedField("UnlimitedAlbums.Album.albumName", "albumName")
+        ) as String?
+        val profileId = getObjectField(
+            this,
+            mappedField("UnlimitedAlbums.Album.profileId", "profileId")
+        ) as Long
+        val createdAt = getObjectField(
+            this,
+            mappedField("UnlimitedAlbums.Album.createdAt", "createdAt")
+        ) as String
+        val updatedAt = getObjectField(
+            this,
+            mappedField("UnlimitedAlbums.Album.updatedAt", "updatedAt")
+        ) as String
 
         AlbumEntity(
             id = id,
@@ -33,21 +57,20 @@ fun Any.asAlbumToAlbumEntity(): AlbumEntity {
         )
     } catch (e: Throwable) {
         Logger.e("Error converting Album to AlbumEntity: ${e.message}")
-        val currentTime = dateFormat.format(Date())
-        AlbumEntity(
-            id = System.currentTimeMillis(),
-            albumName = "Unknown Album",
-            createdAt = currentTime,
-            profileId = 0L,
-            updatedAt = currentTime
-        )
+        throw e
     }
 }
 
 fun Any.asAlbumBriefToAlbumEntity(): AlbumEntity {
     return try {
-        val id = getObjectField(this, "albumId") as Long
-        val profileIdObj = getObjectField(this, "profileId")
+        val id = getObjectField(
+            this,
+            mappedField("UnlimitedAlbums.AlbumBrief.albumId", "albumId")
+        ) as Long
+        val profileIdObj = getObjectField(
+            this,
+            mappedField("UnlimitedAlbums.AlbumBrief.profileId", "profileId")
+        )
 
         val profileId = when (profileIdObj) {
             is String -> parseLong(profileIdObj)
@@ -68,24 +91,32 @@ fun Any.asAlbumBriefToAlbumEntity(): AlbumEntity {
         )
     } catch (e: Throwable) {
         Logger.e("Error converting AlbumBrief to AlbumEntity: ${e.message}")
-        val currentTime = dateFormat.format(Date())
-        AlbumEntity(
-            id = System.currentTimeMillis(),
-            albumName = "Unknown Album",
-            createdAt = currentTime,
-            profileId = 0L,
-            updatedAt = currentTime
-        )
+        throw e
     }
 }
 
 fun Any.toAlbumContentEntity(albumId: Long): AlbumContentEntity {
     return try {
-        val id = getObjectField(this, "contentId") as Long
-        val contentType = getObjectField(this, "contentType") as String?
-        val coverUrl = getObjectField(this, "coverUrl") as String?
-        val thumbUrl = getObjectField(this, "thumbUrl") as String?
-        val url = getObjectField(this, "url") as String?
+        val id = getObjectField(
+            this,
+            mappedField("UnlimitedAlbums.AlbumContent.contentId", "contentId")
+        ) as Long
+        val contentType = getObjectField(
+            this,
+            mappedField("UnlimitedAlbums.AlbumContent.contentType", "contentType")
+        ) as String?
+        val coverUrl = getObjectField(
+            this,
+            mappedField("UnlimitedAlbums.AlbumContent.coverUrl", "coverUrl")
+        ) as String?
+        val thumbUrl = getObjectField(
+            this,
+            mappedField("UnlimitedAlbums.AlbumContent.thumbUrl", "thumbUrl")
+        ) as String?
+        val url = getObjectField(
+            this,
+            mappedField("UnlimitedAlbums.AlbumContent.url", "url")
+        ) as String?
 
         AlbumContentEntity(
             id = id,
@@ -97,14 +128,7 @@ fun Any.toAlbumContentEntity(albumId: Long): AlbumContentEntity {
         )
     } catch (e: Throwable) {
         Logger.e("Error converting AlbumContent to AlbumContentEntity: ${e.message}")
-        AlbumContentEntity(
-            id = System.currentTimeMillis() + albumId,
-            albumId = albumId,
-            contentType = "unknown",
-            coverUrl = null,
-            thumbUrl = null,
-            url = null
-        )
+        throw e
     }
 }
 

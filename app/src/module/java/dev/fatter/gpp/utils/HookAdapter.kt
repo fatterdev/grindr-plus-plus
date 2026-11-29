@@ -73,7 +73,9 @@ class HookAdapter<Clazz>(
         return when (exec) {
             is Method -> {
                 val invoker = m.getInvoker(exec).setType(XposedInterface.Invoker.Type.ORIGIN)
-                invoker.invoke(chain.thisObject, args)
+                // Invoker.invoke is Java varargs: spread the array, otherwise the
+                // original method receives the whole array as a single argument.
+                invoker.invoke(chain.thisObject, *args)
             }
             else -> chain.proceed(args)
         }

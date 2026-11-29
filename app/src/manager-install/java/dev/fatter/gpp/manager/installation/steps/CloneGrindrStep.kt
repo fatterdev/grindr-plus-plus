@@ -12,6 +12,8 @@ class CloneGrindrStep(
     val packageName: String,
     val appName: String,
     val debuggable: Boolean,
+    // LAB ONLY: PairIP 197500 clone test (stock maps the lib from the split APK).
+    val extractNativeLibs: Boolean = true,
 ) : BaseStep() {
     override suspend fun doExecute(
         context: Context,
@@ -40,6 +42,7 @@ class CloneGrindrStep(
                     packageName = packageName,
                     appName = appName,
                     debuggable = debuggable,
+                    extractNativeLibs = extractNativeLibs,
                 )
             } else {
                 print("Changing package name in ${file.name}")

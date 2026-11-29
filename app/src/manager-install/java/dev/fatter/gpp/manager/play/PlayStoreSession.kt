@@ -51,8 +51,10 @@ object PlayStoreSession {
         context: Context,
         httpClient: PlayHttpClient = PlayHttpClient(),
         dispenserUrl: String = DEFAULT_DISPENSER_URL,
+        /** Lab override; `null` keeps the product Pixel 9a profile. */
+        deviceProfileOverride: DeviceProfile? = null,
     ): PlayClient {
-        val device = deviceProfile(context)
+        val device = deviceProfileOverride ?: deviceProfile(context)
         val locale = Locale.getDefault()
 
         val authenticated = try {

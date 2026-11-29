@@ -28,6 +28,23 @@ object Config {
     private val configMutex = Mutex()
     private val configCache = AtomicReference<Map<String, Any>>(emptyMap())
 
+    /**
+     * Host Grindr versionCode of the running module process. Stamped into hook
+     * runtime states so the Manager can tell a current achieved state from one
+     * left behind by a previous Grindr build (ADR 0002 truthfulness).
+     */
+    @Volatile private var runtimeHostVersionCode: Int = 0
+
+    data class HookRuntimeState(
+        val status: String,
+        val reason: String?,
+        val versionCode: Int,
+    )
+
+    fun setRuntimeHostVersionCode(versionCode: Int) {
+        if (versionCode > 0) runtimeHostVersionCode = versionCode
+    }
+
     suspend fun initialize(packageName: String? = null) {
         configMutex.withLock {
             if (packageName != null) {
@@ -373,6 +390,11 @@ object Config {
                 ?: JSONObject().also { packageConfig.put("hooks", it) }
             val obj = hooks.optJSONObject(name) ?: JSONObject().also { hooks.put(name, it) }
             obj.put("runtimeStatus", status)
+            if (runtimeHostVersionCode > 0) {
+                obj.put("runtimeVersionCode", runtimeHostVersionCode)
+            } else {
+                obj.remove("runtimeVersionCode")
+            }
             if (reason.isNullOrBlank()) {
                 obj.remove("runtimeReason")
             } else {
@@ -383,13 +405,19 @@ object Config {
         }
     }
 
-    fun getHookRuntimeStatus(name: String): Pair<String, String?>? = runBlocking {
+    fun getHookRuntimeStatus(name: String): Pair<String, String?>? {
+        val state = getHookRuntimeState(name) ?: return null
+        return state.status to state.reason
+    }
+
+    fun getHookRuntimeState(name: String): HookRuntimeState? = runBlocking {
         configMutex.withLock {
             val hooks = getCurrentPackageConfig().optJSONObject("hooks") ?: return@runBlocking null
             val obj = hooks.optJSONObject(name) ?: return@runBlocking null
             val status = obj.optString("runtimeStatus").ifEmpty { return@runBlocking null }
             val reason = obj.optString("runtimeReason").ifEmpty { null }
-            return@runBlocking status to reason
+            val versionCode = obj.optInt("runtimeVersionCode", 0)
+            return@runBlocking HookRuntimeState(status, reason, versionCode)
         }
     }
 }

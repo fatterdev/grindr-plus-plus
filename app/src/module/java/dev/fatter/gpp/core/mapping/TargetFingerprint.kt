@@ -129,9 +129,15 @@ object TargetFingerprint {
 
     private fun typeMatches(type: Class<*>, hint: String): Boolean {
         if (hint.isEmpty()) return false
-        return type.simpleName == hint ||
-            type.name == hint ||
-            type.name.endsWith(".$hint") ||
-            type.name.contains(hint)
+        // JVM nested-class names use '$' while source/pack hints use '.', so compare
+        // normalized forms (e.g. hint `AdvertisingIdClient.Info` vs
+        // `...AdvertisingIdClient$Info`). Normalization is idempotent for '.' hints.
+        val normalizedHint = hint.replace('$', '.')
+        val simpleName = type.simpleName.replace('$', '.')
+        val name = type.name.replace('$', '.')
+        return simpleName == normalizedHint ||
+            name == normalizedHint ||
+            name.endsWith(".$normalizedHint") ||
+            name.contains(normalizedHint)
     }
 }

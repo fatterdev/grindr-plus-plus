@@ -109,7 +109,15 @@ object MappingDictionary {
      */
     fun loadFromModuleApk(modulePath: String, versionCode: Int): MappingPack? {
         val assetPath = "$ASSET_DIR/$versionCode.json"
-        val json = runCatching {
+        // Module classloader: reads the actually-loaded APK, robust to a stale
+        // modulePath after an APK update (Vector cache).
+        val classLoaderJson = runCatching {
+            MappingDictionary::class.java.classLoader
+                ?.getResourceAsStream("assets/$assetPath")
+                ?.bufferedReader()
+                ?.use { it.readText() }
+        }.getOrNull()
+        val json = classLoaderJson ?: runCatching {
             ZipFile(File(modulePath)).use { zip ->
                 val entry = zip.getEntry("assets/$assetPath")
                     ?: zip.getEntry(assetPath)
@@ -156,6 +164,19 @@ object MappingDictionary {
         return symbol.name
     }
 
+    /**
+     * Like [resolve], but a key that is absent from the active pack uses [fallback].
+     * A key present with an empty name is an explicit soft-skip and stays empty.
+     *
+     * Use this for optional keys introduced after older packs were published
+     * (e.g. the 26.25.0 HTTP stack), so old packs keep their compile-time literals.
+     */
+    fun resolveOptional(key: String, fallback: String): String {
+        val pack = active ?: return fallback
+        val symbol = pack.symbols[key] ?: return fallback
+        return symbol.name
+    }
+
     fun className(key: String): String =
         active?.symbols?.get(key)?.name.orEmpty()
 
@@ -166,6 +187,16 @@ object MappingDictionary {
         val pack = active ?: return fallback
         val symbol = pack.symbols[key] ?: return fallback
         return symbol.method ?: fallback
+    }
+
+    /**
+     * Field name on a symbol entry, or [fallback] when there is no pack or no such key.
+     * A key present with an empty name is an explicit soft-skip and returns `""`.
+     */
+    fun fieldName(key: String, fallback: String? = null): String? {
+        val pack = active ?: return fallback
+        val symbol = pack.symbols[key] ?: return fallback
+        return symbol.name
     }
 
     fun symbol(key: String): MappingSymbol? =
@@ -218,6 +249,25 @@ object MappingDictionary {
             )
         }
         return mismatches
+    }
+
+    /**
+     * Debug-only: log the runtime structural hash for selected class symbols.
+     * Use the emitted value as a `struct:<hash>` pack fingerprint. This uses the
+     * same [TargetFingerprint.structuralHash] path as the validator, including
+     * synthetic/bridge members.
+     */
+    fun logStructuralHashes(classLoader: ClassLoader, keys: Collection<String>) {
+        keys.forEach { key ->
+            val symbol = active?.symbols?.get(key) ?: return@forEach
+            if (symbol.kind != "class" || symbol.name.isEmpty()) return@forEach
+            val clazz = runCatching { classLoader.loadClass(symbol.name) }.getOrNull()
+                ?: return@forEach
+            Logger.i(
+                "STRUCT $key=${TargetFingerprint.structuralHash(clazz)}",
+                LogSource.MODULE
+            )
+        }
     }
 
     fun requireClass(key: String): String {
