@@ -148,6 +148,61 @@ class Installation(
         print = print,
     )
 
+    /**
+     * LAB ONLY — build the Grindr++ clone from an already downloaded Play bundle
+     * (base + splits) and a local mod APK, instead of exporting the installed host
+     * or downloading the mod. Not referenced by any product flow.
+     *
+     * Mirrors [createOrUpdateGrindrPlus] after the bundle/mod are available:
+     * extract → clone → icon → Morphe B → sign → LSPatch embed → session install.
+     */
+    suspend fun installLabBundleAsClone(
+        sourceBundle: File,
+        sourceMod: File,
+        injectDex: Boolean = false,
+        debuggable: Boolean = false,
+        embedLSPatch: Boolean = true,
+        packageName: String = PRODUCT_CLONE_PACKAGE,
+        appName: String = PRODUCT_CLONE_LABEL,
+        // LAB ONLY: PairIP 197500 clone test; product clones keep `true`.
+        extractNativeLibs: Boolean = true,
+        skipInstall: Boolean = false,
+        print: Print,
+    ) = performOperation(
+        steps = buildList {
+            add(CheckStorageSpaceStep(folder))
+            add(ExtractBundleStep(sourceBundle, unzipFolder))
+            add(
+                CloneGrindrStep(
+                    folder = unzipFolder,
+                    packageName = packageName,
+                    appName = appName,
+                    debuggable = debuggable,
+                    extractNativeLibs = extractNativeLibs,
+                ),
+            )
+            add(InjectCloneIconStep(unzipFolder))
+            add(ApplyMorpheBStep(unzipFolder))
+            add(SignClonedGrindrApk(keyStoreUtils, unzipFolder))
+            add(
+                PatchApkStep(
+                    unzipFolder,
+                    outputDir,
+                    sourceMod,
+                    keyStoreUtils.keyStore,
+                    mapsApiKey,
+                    embedLSPatch = embedLSPatch,
+                    injectDex = injectDex,
+                ),
+            )
+            // LAB ONLY: keep the signed output in LSPatchOutput for `adb install-multiple`
+            // (the on-device session installer needs user confirmation).
+            if (!skipInstall) add(installStep)
+        },
+        operationName = "lab_clone_from_bundle",
+        print = print,
+    )
+
     /** Offline fallback: local Grindr bundle zip + local mod zip (same-package patch). */
     suspend fun installCustom(
         bundleFile: File,

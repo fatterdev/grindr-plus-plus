@@ -22,6 +22,8 @@ interface PatchBackend {
         keyPassword: String,
         customMapsApiKey: String?,
         embedModule: Boolean,
+        /** LSPatch `--injectdex`: keep the original DEX in the wrapper APK (lab-only). */
+        injectDex: Boolean = false,
         print: Print,
     )
 }

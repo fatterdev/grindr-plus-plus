@@ -4,6 +4,9 @@ object Constants {
     const val NEWLINE = "GRINDRPLUS_NEWLINE"
     const val GRINDR_PACKAGE_NAME = "com.grindrapp.android"
 
+    /** Remote-preferences group shared by the Alloy module (host process) and the Manager UI. */
+    const val REMOTE_PREFS_GROUP = "grindmod_alloy"
+
     val DEFAULT_SPLINE_POINTS = listOf(
         1238563200L to 0,          // 2009-04-01
         1285027200L to 1000000,    // 2010-09-21

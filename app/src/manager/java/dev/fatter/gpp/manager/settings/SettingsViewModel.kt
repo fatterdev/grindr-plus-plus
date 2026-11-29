@@ -12,6 +12,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.compose.viewModel
 import dev.fatter.gpp.core.Config
+import dev.fatter.gpp.core.Constants.GRINDR_PACKAGE_NAME
 import dev.fatter.gpp.core.DeliveryChannel
 import dev.fatter.gpp.manager.DATA_URL
 import dev.fatter.gpp.manager.settings.SettingsUtils.testMapsApiKey
@@ -80,16 +81,35 @@ class SettingsViewModel(
 
             try {
                 val hooks = Config.getHooksSettings()
+                val hostPackage = Config.getCurrentPackage()
+                val hostVersionCode = runCatching {
+                    val info = context.packageManager.getPackageInfo(hostPackage, 0)
+                    if (Build.VERSION.SDK_INT >= 28) {
+                        info.longVersionCode
+                    } else {
+                        @Suppress("DEPRECATION")
+                        info.versionCode.toLong()
+                    }
+                }.getOrDefault(0L)
                 val hookSettings = hooks
                     .filterNot { (hookName, _) -> hookName in hookHideList }
                     .map { (hookName, pair) ->
-                        val runtime = Config.getHookRuntimeStatus(hookName)
-                        val runtimeNote = when (runtime?.first) {
-                            "skipped" -> " [skipped${runtime.second?.let { " — $it" } ?: ""}]"
-                            "partial" -> " [partial${runtime.second?.let { " — $it" } ?: ""}]"
-                            "failed" -> " [failed${runtime.second?.let { " — $it" } ?: ""}]"
-                            "disabled" -> ""
-                            "enabled" -> ""
+                        val state = Config.getHookRuntimeState(hookName)
+                        // A runtime state stamped by a different Grindr version is
+                        // not evidence for this build (ADR 0002 truthfulness).
+                        val stale = state != null && state.versionCode > 0 &&
+                            hostVersionCode > 0 && state.versionCode.toLong() != hostVersionCode
+                        val achieved = if (stale) null else state?.status
+                        val reason = if (stale) null else state?.reason
+                        val runtimeNote = when {
+                            stale && pair.second -> " [not running on this Grindr version]"
+                            achieved == null && pair.second -> " [not running]"
+                            achieved == "disabled" && pair.second -> " [restart Grindr to apply]"
+                            achieved != null && achieved != "disabled" && !pair.second ->
+                                " [restart Grindr to apply]"
+                            achieved == "skipped" -> " [skipped${reason?.let { " — $it" } ?: ""}]"
+                            achieved == "partial" -> " [partial${reason?.let { " — $it" } ?: ""}]"
+                            achieved == "failed" -> " [failed${reason?.let { " — $it" } ?: ""}]"
                             else -> ""
                         }
                         SwitchSetting(
@@ -529,6 +549,7 @@ class SettingsViewModel(
                             ButtonSetting(
                                 id = "vector_code_hot_reload",
                                 title = "Reload module code",
+                                label = "Reload",
                                 onClick = {
                                     VectorFrameworkFacade.requestCodeHotReload { ok, message ->
                                         Toast.makeText(
@@ -538,6 +559,68 @@ class SettingsViewModel(
                                         ).show()
                                     }
                                 },
+                            ),
+                        ),
+                    )
+                    val kernelVersion = System.getProperty("os.version") ?: "unknown"
+                    val kernelMajor = kernelVersion.substringBefore('.').toIntOrNull() ?: -1
+                    val seccompSupported = kernelMajor >= 5
+                    val engineStatus = withContext(Dispatchers.IO) {
+                        runCatching {
+                            val raw = VectorModToggle.readRootFile(
+                                "/data/user/0/${GRINDR_PACKAGE_NAME}/cache/gpp-engine-status.json",
+                            )
+                            raw?.let { org.json.JSONObject(it) }
+                        }.getOrNull()
+                    }
+                    val engineState = engineStatus?.optString("status")?.takeIf { it.isNotBlank() }
+                    val enginePid = engineStatus?.optInt("pid", 0) ?: 0
+                    val moddingEnabled = Config.get("vector_modding_enabled", true) as Boolean
+                    val hostPid = withContext(Dispatchers.IO) {
+                        runCatching { VectorModToggle.hostPid() }.getOrNull()
+                    }
+                    val engineLabel = when {
+                        // Kernel capability is independent of modding/liveness:
+                        // never hide an unsupported kernel behind "not running".
+                        engineState == "unsupported" -> "unsupported"
+                        !moddingEnabled -> "disabled"
+                        hostPid == null -> "not running"
+                        enginePid > 0 && enginePid != hostPid -> "not running"
+                        else -> when (engineState) {
+                            "installed" -> "applied"
+                            "failed" -> "failed"
+                            "not_requested" -> "available"
+                            else -> "not running"
+                        }
+                    }
+                    val engineNote = when {
+                        engineState == "unsupported" -> "Kernel <5: the engine is not installed."
+                        !moddingEnabled ->
+                            "Modding active is off; the engine is not loaded."
+                        hostPid == null ->
+                            "Grindr is not running" +
+                                (engineState?.let { " (last state: $it)" } ?: "") + "."
+                        enginePid > 0 && enginePid != hostPid ->
+                            "Status is from a previous Grindr process; restart Grindr."
+                        engineState == "installed" -> "Engine installed in the host process."
+                        engineState == "failed" -> "Install failed; check the host log."
+                        engineState == "not_requested" -> "Engine available; not enabled in this build."
+                        else -> "Module not loaded / no status yet."
+                    }
+                    val kernelNote = if (seccompSupported) {
+                        "Kernel $kernelVersion (>=5)."
+                    } else {
+                        "Kernel $kernelVersion (<5, unsupported)."
+                    }
+                    groups += SettingGroup(
+                        id = "pairip_engine",
+                        title = "PairIP engine",
+                        settings = listOf(
+                            InfoSetting(
+                                id = "pairip_engine_runtime",
+                                title = "Runtime patch engine",
+                                description = "Seccomp user-notification. $kernelNote $engineNote",
+                                status = engineLabel,
                             ),
                         ),
                     )

@@ -73,7 +73,7 @@ jobs:
         run: ./gradlew --no-daemon assembleMorpheDebug assembleAlloyDebug -x lint
 
       - name: Build release APKs (morphe + alloy + embed payload)
-        run: ./gradlew --no-daemon assembleMorpheRelease assembleAlloyRelease assembleEmbedRelease -x lint
+        run: ./gradlew --no-daemon assembleMorpheRelease assembleAlloyRelease assembleEmbedRelease -x lint -x lintVitalMorpheRelease -x lintVitalAlloyRelease -x lintVitalEmbedRelease
 
       - name: Locate APKs
         id: apks

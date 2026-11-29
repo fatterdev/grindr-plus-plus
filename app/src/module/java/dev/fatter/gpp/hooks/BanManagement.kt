@@ -23,7 +23,6 @@ import dev.fatter.gpp.utils.HookStage
 import dev.fatter.gpp.utils.RetrofitUtils
 import dev.fatter.gpp.utils.RetrofitUtils.getFailValue
 import dev.fatter.gpp.utils.RetrofitUtils.isFail
-import dev.fatter.gpp.utils.RetrofitUtils.isResult
 import dev.fatter.gpp.utils.hook
 import dev.fatter.gpp.utils.hookConstructor
 import dev.fatter.gpp.utils.withSuspendResult
@@ -41,7 +40,11 @@ class BanManagement : Hook(
             "com.grindrapp.android.api.LoginRestService"
         ) // 'v3/users/password-validation'
     private val materialButton = "com.google.android.material.button.MaterialButton"
-    private val bannedFragment = "com.grindrapp.android.ui.account.banned.BannedFragment"
+    private val bannedFragment: String
+        get() = MappingDictionary.resolveOptional(
+            "BanManagement.bannedFragment",
+            "com.grindrapp.android.ui.account.banned.BannedFragment"
+        )
     // Device-id utility (Ej.m / dual fingerprint) not confidently remapped on 26.16.1 — skip override
     private val deviceUtility: String
         get() = MappingDictionary.resolve("BanManagement.deviceUtility", "")
@@ -64,31 +67,24 @@ class BanManagement : Hook(
             return
         }
 
-        RetrofitUtils.hookService(
-            authService,
-        ) { originalHandler, proxy, method, args ->
-            val result = originalHandler.invoke(proxy, method, args)
-
-            if (!result.isResult())
-                return@hookService result
-
-            val isLogin = args.size > 1 && args[1] != null &&
+        RetrofitUtils.registerServiceInterceptor(authService) { call ->
+            val result = call.originalResult()
+            val args = call.args
+            val isLogin = args != null && args.size > 1 && args[1] != null &&
                     args[1]!!::class.java.name.contains("LoginEmailRequest")
-            when {
-                isLogin -> {
-                    withSuspendResult(args, result) { args, result ->
-                        try {
-                            handleLoginResult(result)
-                        } catch (_: Throwable) {
-                            // Ignore exceptions here
-                        }
-
-                        return@withSuspendResult result
+            if (isLogin && result != null) {
+                withSuspendResult(args, result) { _, res ->
+                    try {
+                        handleLoginResult(res)
+                    } catch (_: Throwable) {
+                        // Ignore exceptions here
                     }
-                }
-            }
 
-            result
+                    res
+                }
+            } else {
+                result
+            }
         }
 
         if (deviceUtility.isNotEmpty()) {
@@ -122,6 +118,14 @@ class BanManagement : Hook(
             bannedInfo = json
         }
 
+        if (bannedFragment.isEmpty()) {
+            logi("Ban management: bannedFragment remap skipped (Compose ban screen on this DEX)")
+        } else {
+            hookBannedFragmentUi()
+        }
+    }
+
+    private fun hookBannedFragmentUi() {
         findClass(bannedFragment)
             .hook("onViewCreated", HookStage.AFTER) { param ->
                 try {

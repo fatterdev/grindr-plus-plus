@@ -39,7 +39,20 @@ data class TextSettingWithButtons(
 data class ButtonSetting(
     override val id: String,
     override val title: String,
+    val label: String = "Open",
     val onClick: () -> Unit,
+) : Setting(id, title)
+
+/**
+ * Read-only status row. Used for capability/engine status that has no user
+ * control (e.g. the kernel >=5 requirement of the PairIP runtime patch engine).
+ * The UI must reflect the runtime; do not use this for cosmetic toggles.
+ */
+data class InfoSetting(
+    override val id: String,
+    override val title: String,
+    val description: String,
+    val status: String? = null,
 ) : Setting(id, title)
 
 data class SettingGroup(

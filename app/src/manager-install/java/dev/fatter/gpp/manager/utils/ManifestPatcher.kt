@@ -27,6 +27,10 @@ object ManifestPatcher {
         packageName: String,
         appName: String,
         debuggable: Boolean,
+        // LAB ONLY: the PairIP 197500 clone test needs `extractNativeLibs=false`
+        // so the platform maps libpairipcore.so from the split APK (stock shape)
+        // instead of the extracted lib dir. Product clones keep `true`.
+        extractNativeLibs: Boolean = true,
     ): ByteArray {
         val reader = AxmlReader(manifestBytes)
         val writer = AxmlWriter()
@@ -135,7 +139,7 @@ object ManifestPatcher {
                                 mapOf(
                                     LABEL to appName,
                                     DEBUGGABLE to debuggable,
-                                    EXTRACT_NATIVE_LIBS to true,
+                                    EXTRACT_NATIVE_LIBS to extractNativeLibs,
                                     USES_CLEARTEXT_TRAFFIC to true,
                                     REQUEST_LEGACY_EXTERNAL_STORAGE to true
                                 )
@@ -230,7 +234,7 @@ object ManifestPatcher {
                                         EXTRACT_NATIVE_LIBS,
                                         -1,
                                         TYPE_INT_BOOLEAN,
-                                        1
+                                        if (extractNativeLibs) 1 else 0
                                     )
                                     if (addUseClearTextTraffic) super.attr(
                                         ANDROID_NAMESPACE,
@@ -288,7 +292,8 @@ object ManifestPatcher {
             // existing `debuggable="false"` could never be turned on. Keep the
             // other boolean attributes on their previous behavior (product path).
             val coerced = when {
-                name == DEBUGGABLE && newValue is Boolean && type == TYPE_INT_BOOLEAN ->
+                (name == DEBUGGABLE || name == EXTRACT_NATIVE_LIBS) &&
+                    newValue is Boolean && type == TYPE_INT_BOOLEAN ->
                     if (newValue) 1 else 0
                 else -> newValue
             }

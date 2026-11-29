@@ -3,6 +3,8 @@ package dev.fatter.gpp.hooks
 import dev.fatter.gpp.core.Logger
 import dev.fatter.gpp.core.Obfuscation
 import dev.fatter.gpp.core.loge
+import dev.fatter.gpp.core.logi
+import dev.fatter.gpp.core.mapping.MappingDictionary
 import dev.fatter.gpp.utils.Hook
 import dev.fatter.gpp.utils.HookStage
 import dev.fatter.gpp.utils.hook
@@ -45,12 +47,24 @@ class DisableBoosting : Hook(
             }.onFailure { loge("DisableBoosting radar: ${it.message}") }
         }
 
-        runCatching {
-            findClass(Obfuscation.G.DisableBoosting.FAB_UI_MODEL)
-                .hookConstructor(HookStage.AFTER) { param ->
-                    setObjectField(param.thisObject(), "isVisible", false)
-                }
-        }.onFailure { loge("DisableBoosting FAB: ${it.message}") }
+        val fab = Obfuscation.G.DisableBoosting.FAB_UI_MODEL
+        if (fab.isEmpty()) {
+            logi("DisableBoosting FAB soft-skip (empty remap)")
+        } else {
+            val isVisibleField = MappingDictionary.resolveOptional(
+                "DisableBoosting.FAB_UI_MODEL.isVisibleField",
+                ""
+            )
+            runCatching {
+                findClass(fab)
+                    .hookConstructor(HookStage.AFTER) { param ->
+                        // 197500 FabUiModel exposes `a` (isVisible) with no getter.
+                        val field = isVisibleField.ifEmpty { "isVisible" }
+                        runCatching { setObjectField(param.thisObject(), field, false) }
+                            .onFailure { loge("DisableBoosting FAB field '$field': ${it.message}") }
+                    }
+            }.onFailure { loge("DisableBoosting FAB: ${it.message}") }
+        }
 
         runCatching {
             findClass(Obfuscation.G.DisableBoosting.RIGHT_NOW_MICROS_FAB_UI_MODEL)
@@ -61,19 +75,31 @@ class DisableBoosting : Hook(
                 }
         }.onFailure { loge("DisableBoosting RightNow FAB: ${it.message}") }
 
-        runCatching {
-            val spvConstructor =
-                findClass(Obfuscation.G.DisableBoosting.SMALL_PERSISTENT_VECTOR).constructors[0]
+        // 197500 navbar ctor is (HomeRoute, int, sfg): arg 2 is a persistent route list,
+        // not a java.util.List, so the SPV rebuild path only applies when a pack provides
+        // both the route list class and SmallPersistentVector.
+        val navbar = Obfuscation.G.DisableBoosting.NAVBAR_CLASS
+        val spv = Obfuscation.G.DisableBoosting.SMALL_PERSISTENT_VECTOR
+        if (navbar.isEmpty() || spv.isEmpty()) {
+            logi("DisableBoosting navbar soft-skip (no persistent vector / route list remap)")
+        } else {
+            runCatching {
+                val spvConstructor = findClass(spv).constructors[0]
+                val hiddenRoute = MappingDictionary.resolveOptional(
+                    "DisableBoosting.NAVBAR_CLASS.hiddenRouteName",
+                    "Store"
+                )
 
-            findClass(Obfuscation.G.DisableBoosting.NAVBAR_CLASS)
-                .hookConstructor(HookStage.BEFORE) { param ->
-                    val routeList = param.args()[2] as List<*>
-                    val newRouteArray =
-                        routeList.filter { it?.javaClass?.simpleName != "Store" }.toTypedArray()
-                    val newRouteList = spvConstructor.newInstance(newRouteArray)
-                    param.setArg(2, newRouteList)
-                }
-        }.onFailure { loge("DisableBoosting navbar: ${it.message}") }
+                findClass(navbar)
+                    .hookConstructor(HookStage.BEFORE) { param ->
+                        val routeList = param.args()[2] as? List<*> ?: return@hookConstructor
+                        val newRouteArray =
+                            routeList.filter { it?.javaClass?.simpleName != hiddenRoute }.toTypedArray()
+                        val newRouteList = spvConstructor.newInstance(newRouteArray)
+                        param.setArg(2, newRouteList)
+                    }
+            }.onFailure { loge("DisableBoosting navbar: ${it.message}") }
+        }
 
         if (Obfuscation.G.DisableBoosting.SUBSCRIBE_FOR_BOOST_REDEEM.isNotEmpty()) {
             runCatching {

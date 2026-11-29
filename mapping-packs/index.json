@@ -2,6 +2,11 @@
   "schemaVersion": 1,
   "packs": [
     {
+      "versionCode": 197500,
+      "versionName": "26.25.0",
+      "confidence": "static-jadx-remap+dex-classdefs+http-stack"
+    },
+    {
       "versionCode": 195444,
       "versionName": "26.24.0",
       "confidence": "static-jadx-remap"
