@@ -1,8 +1,19 @@
 {
   "schemaVersion": 1,
-  "moduleBuild": "5.0.0-dev-f5c9702",
-  "updatedAt": "2026-11-12",
+  "moduleBuild": "5.0.0-dev-952fc06",
+  "updatedAt": "2026-11-30",
   "versions": [
+    {
+      "versionCode": 197500,
+      "versionName": "26.25.0",
+      "download": "installed",
+      "patch": "mapping+pairip",
+      "pairip": true,
+      "morphe": "not_working",
+      "alloy": "working",
+      "verifiedAt": "2026-11-29",
+      "notes": "Stock + Vector (kernel >=5) is the product path. The rootless clone is blocked by the PairIP native signature check; use 26.16.1 for the rootless clone."
+    },
     {
       "versionCode": 195444,
       "versionName": "26.24.0",
@@ -45,7 +56,7 @@
       "morphe": "working",
       "alloy": "working",
       "verifiedAt": "2026-11-12",
-      "notes": "Rootless clone target. Login + Settings toggle matrix passed on the lab clone (LSPatch -l 1)."
+      "notes": "Rootless clone target. Login + Settings toggle matrix passed on the lab clone (LSPatch -l 1). If Play/Aurora delivery fails, use Custom Files with a local 179451 bundle + the current embed payload."
     },
     {
       "versionCode": 174557,
