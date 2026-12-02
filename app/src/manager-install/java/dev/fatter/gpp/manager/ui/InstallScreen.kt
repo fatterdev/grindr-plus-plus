@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.AlertDialog
@@ -138,7 +140,8 @@ fun InstallPage(
         modifier = Modifier
             .padding(innerPadding)
             .padding(16.dp)
-            .fillMaxSize(),
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState()),
     ) {
         when {
             isLoading -> LoadingScreen()
@@ -235,7 +238,9 @@ fun InstallPage(
 
                 ConsoleOutput(
                     logEntries = logEntries,
-                    modifier = Modifier.weight(0.5f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(220.dp),
                     onClear = {
                         logEntries.clear()
                         addLog("Logs cleared", LogType.SUCCESS)
