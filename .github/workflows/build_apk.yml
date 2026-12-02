@@ -218,6 +218,12 @@ jobs:
           - Module version: ${{ env.VERSION_INFO }}
           - Signed assets: ${{ steps.signing.outputs.available }}
 
+          **Lab outcomes (2026-12-01)**
+          - 197500 / 26.25.0: stock + Vector (Alloy) is the product path (kernel >=5).
+          - 179451 / 26.16.1: Morphe rootless clone verified on A2 Lite and Razr (LoginActivity, 19 hooks).
+          - 197500 rootless clone: closed (PairIP native check; P2.1 program-pack negative).
+          - Kernel <5 trap backend: lab-only, not shipped; clone experiment flags are off by default.
+
           **Download**
           - **Morphe** (dev.fatter.gpp.morphe): rootless Manager. Install stock Grindr from Play, then open GrindMod → Install → Create/Update Grindr++ (clone package com.grindrapp.android.plus).
           - **Alloy** (dev.fatter.gpp.alloy): rooted Vector module (https://github.com/JingMatrix/Vector).

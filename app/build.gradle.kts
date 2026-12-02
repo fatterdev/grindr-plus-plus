@@ -30,14 +30,11 @@ val pairIpLabPairipfix = providers.gradleProperty("gpp.pairipLabPairipfix")
 
 // LAB ONLY: in-memory PairIP VM program patch (197500). Hooks VmDecryptor.decrypt
 // AFTER / VMRunner.executeVM BEFORE and applies a versionCode-keyed byte patch to
-// the VM program array. Experimental clone profile: enabled by default,
-// clone-only at runtime (stock + Vector never installs it).
-// Experimental clone profile: the VM patch is enabled by default but only
-// installs in the clone process (pkg != com.grindrapp.android); see
-// GppXposedModule. Stock + Vector never installs it.
+// the VM program array. Closed lab path (P2.1 negative): off by default; the
+// clone-only runtime gate remains in GppXposedModule.
 val pairIpLabVmPatch = providers.gradleProperty("gpp.pairipLabVmPatch")
     .map { it.toBoolean() }
-    .getOrElse(true)
+    .getOrElse(false)
 
 // LAB ONLY: feed the stock Play APK to the VM's native APK check via fd 66.
 val pairIpLabStockApkFd = providers.gradleProperty("gpp.pairipLabStockApkFd")
@@ -46,14 +43,11 @@ val pairIpLabStockApkFd = providers.gradleProperty("gpp.pairipLabStockApkFd")
 
 // LAB ONLY (197500): load libpairipcore.so from the Play-signed stock split
 // (donor lib) instead of the clone's own split, via a Runtime.loadLibrary0
-// redirect + nativeLoad. Tests whether the VM keys on the lib's backing APK
-// signing block. Experimental clone profile: enabled by default, clone-only at
-// runtime (stock + Vector never installs it).
-// Experimental clone profile: the donor lib is enabled by default but only
-// installs in the clone process (pkg != com.grindrapp.android).
+// redirect + nativeLoad. Closed lab path (the lib backing APK is not the
+// check): off by default; the clone-only runtime gate remains.
 val pairIpLabDonorLib = providers.gradleProperty("gpp.pairipLabDonorLib")
     .map { it.toBoolean() }
-    .getOrElse(true)
+    .getOrElse(false)
 
 // LAB ONLY: dump PairIP static String bags from the stock app (Vector/Alloy) to
 // <external files>/pairip-seeds-197500.json for the StartupLauncher-stub path.
