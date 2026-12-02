@@ -29,15 +29,20 @@ class ApplyMorpheBStep(
         try {
             val labStubStartupLauncher = BuildConfig.PAIRIP_LAB_STUB_STARTUP_LAUNCHER
             val labSkipIntegrityStubs = BuildConfig.PAIRIP_LAB_SKIP_INTEGRITY_STUBS
+            val labDeVirtualize = BuildConfig.PAIRIP_LAB_DE_VIRTUALIZE
             if (labStubStartupLauncher) {
                 print("Morphe B PairIP LAB: StartupLauncher.launch stub enabled")
             }
             if (labSkipIntegrityStubs) {
                 print("Morphe B PairIP LAB: DEX integrity stubs disabled")
             }
+            if (labDeVirtualize) {
+                print("Morphe B PairIP LAB: onCreate super de-virtualize enabled")
+            }
             MorpheBPatchEngine(
                 labStubStartupLauncher = labStubStartupLauncher,
                 labSkipIntegrityStubs = labSkipIntegrityStubs,
+                labDeVirtualizeLifecycle = labDeVirtualize,
             ).apply(apks, print)
         } catch (t: Throwable) {
             print("Morphe B failed (continuing with Morphe A only): ${t.message}")

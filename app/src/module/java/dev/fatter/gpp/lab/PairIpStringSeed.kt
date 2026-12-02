@@ -6,7 +6,7 @@ import java.util.zip.ZipFile
 import org.json.JSONObject
 
 private const val TAG = "GppPairIpSeed"
-private const val SEED_ASSET = "assets/pairip-seeds-195444.json"
+private const val SEED_ASSET_195444 = "assets/pairip-seeds-195444.json"
 
 /**
  * LAB ONLY - provision the PairIP string-bag values without running the startup VM.
@@ -26,6 +26,7 @@ fun installPairIpStringSeeds(
     classLoader: ClassLoader,
     moduleApk: String,
     packageName: String,
+    assetName: String = SEED_ASSET_195444,
 ): Int {
     if (moduleApk.isEmpty()) {
         Log.w(TAG, "module APK path empty, skip")
@@ -33,8 +34,8 @@ fun installPairIpStringSeeds(
     }
     val json = try {
         ZipFile(moduleApk).use { zip ->
-            val entry = zip.getEntry(SEED_ASSET) ?: run {
-                Log.w(TAG, "asset $SEED_ASSET missing in $moduleApk")
+            val entry = zip.getEntry(assetName) ?: run {
+                Log.w(TAG, "asset $assetName missing in $moduleApk")
                 return 0
             }
             zip.getInputStream(entry).use { it.readBytes() }

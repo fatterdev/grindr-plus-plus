@@ -30,7 +30,8 @@
 
 ## Dev env setup
 
-Read here how to [set up dev environment](env_setup.md)
+- [Lab environment contract](lab/ENVIRONMENT.md) — machine paths, JDK/Gradle traps, uv/volta/rustup, WSL rules; live check with `scripts/lab-env.ps1`.
+- [General setup guide](env_setup.md)
 
 ## Platform / manager
 

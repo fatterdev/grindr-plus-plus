@@ -1,5 +1,7 @@
 # Dev environment setup
 
+> **This machine:** paths and toolchains are pinned in [lab/ENVIRONMENT.md](lab/ENVIRONMENT.md). Run `pwsh -NoProfile -File scripts/lab-env.ps1` for live values; do not rediscover them.
+
 What you (might) need:
  - Android Studio [link](https://developer.android.com/studio)
  - Grindr apk

@@ -192,6 +192,7 @@ object GrindrPlus {
             }
 
             Config.initialize(application.packageName)
+            Config.setRuntimeHostVersionCode(versionCode)
         }
 
         val newModule = File(context.filesDir, "grindrplus.dex")

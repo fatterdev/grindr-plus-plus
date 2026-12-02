@@ -251,3 +251,242 @@ When you learn something new, **append a dated section** below rather than rewri
 - Next: trigger at base `117899`, trace the stock producer pc sequence
   (`vm_trace2` with SIGSTOP before the VM), then fix the Java model.
   Details: [SESSION_2026-11-20_195444_PHASE_D.md](SESSION_2026-11-20_195444_PHASE_D.md).
+
+#### 2026-11-26 - seccomp sanitizer: getdents64 map_files/task closure
+
+- The 197500 VM reads `/proc/self/maps`, `/proc/self/status`,
+  `/proc/self/map_files` and `/proc/<pid>/task` + per-thread `comm`. The first
+  sanitizer served maps/status only; the directory listings still exposed the
+  injected ranges and the helper thread.
+- `libgpp_pairip_seccomp.so` now traps `getdents64`: map_files entries are
+  kept only when their range is in the sanitized maps view; task entries for
+  the supervisor/watchdog tids are dropped; status `Threads` is patched to the
+  visible count. LOG mode logs the directory listings without filtering.
+- Host test (`tmp-grid-lab/pairip-197500/seccomp-test/`) is green; the Alloy
+  sanitizer APK is built. Device run (stock 197500 + Vector 3112, gmsaas) is
+  the next step. Details:
+  [SESSION_2026-11-26_197500_GETDENTS64.md](SESSION_2026-11-26_197500_GETDENTS64.md).
+
+#### 2026-11-27 - APK-read trace + 1-byte oracle: the VM hashes libpairipcore .text
+
+- LOG mode extended with `pread64`/`mmap`/`fstat` tracing on `.apk` fds. On
+  stock 197500 + Vector 3080 the VM reads the program asset
+  `assets/t0egBZtxar30wj6o` with one `pread64` (off 12429448, len 452278,
+  FNV-1a 64 `c264fe9311e7aa6d`, verified on the host) and the APK tail
+  (signing block/central directory); no whole-file APK read.
+- 1-byte oracle on the A2 Lite stock app (on-disk base/split replacement):
+  local-header extra, unused resource and ELF `e_ident` padding bytes pass;
+  a `.text` NOP byte (vaddr 0x1a71c, after `ret`) crashes at `+0x8b124`.
+  The VM hashes `libpairipcore.so` `.text`, not the base APK content.
+- DEX test hit ART's oat SHA-1 check (not the VM); the DEX content check
+  remains unconfirmed. The next roads are a runtime in-memory VM program
+  patch or a static program-asset patch (asset hash untested).
+- Details: [SESSION_2026-11-27_197500_APK_ORACLE_TRACE.md](SESSION_2026-11-27_197500_APK_ORACLE_TRACE.md).
+
+#### 2026-11-27 (later) - asset not hashed, maps sanitizer green, pre-5.0 trap, 161981 remaining
+
+- Asset oracle, cross-device (A2 Lite + MI Note 2): two single-byte changes in
+  inert regions (asset offsets 377229 and 205316) pass; the V5 `.text` NOP still
+  crashes at `+0x8b124`. The VM program asset is **not** whole-file hashed; a
+  static asset patch is viable for inert data regions only. The code-region
+  hash is not excluded.
+- Offline harness: reproduces `+0x8b124`; the real `executeVM` context is
+  `null`; the JVM model reaches the stock selector phases and the 83532 loop
+  but never pc 161981; no static program-byte patch. The `0x33cf3` slot patch
+  avoids the crash but loops at EOF.
+- Runtime hook: `VmDecryptor.decrypt` AFTER / `executeVM` BEFORE, pack +
+  `GppVmPatch`; inert patch applied once on Vector 3080; LSPatch real-VM clone
+  timing OK. The functional offset is still missing.
+- Real-VM clone object diff: `0x3623c` is a map_files template; the real input
+  is `0x40fb3`, the parsed maps table (0x42 stock vs 0x44 clone).
+- Maps sanitizer: **green on gmsaas Android 14 + Vector 3112** (`rules=0x183`,
+  no `+0x8b124`, license OK, populated Home); 3080 control green. The phone
+  kernels 4.4.302/4.9.337 lack seccomp user-notif.
+- Pre-5.0 `SECCOMP_RET_TRAP` backend works; the fork-child filter blocked
+  `rt_sigreturn`; K traps only `prctl(PR_SET_SECCOMP)` and the child exits 0.
+  The parent still hits `+0x8b124` after map_files 102 + `/dev/urandom`: the
+  remaining blocker is the **161981 APK/asset branch**.
+- L: TRACE viable on 4.4/4.9; privileged attach yes; untrusted conditional
+  (`PR_SET_DUMPABLE`, hidepid=2, non-dumpable clone); ARM64
+  `NT_ARM_SYSTEM_CALL` skip; child filter skipped; tracer 0 VMA, helper thread
+  +2; status leak `/proc/<pid>/task/<tid>/status`; table 0x42 not measured.
+  TRACE is a backend, not a fix for 161981.
+- M: 161981 is a consumer/detector, not the decision point. No sanitizer data
+  rule (`MAPFILES`/`NEEDLES`/`LIBPATH`/`STOCKFD`/`STOCKVMA`/`SELFAPK`) flips it;
+  the clone reaches 161981 from a different predecessor; the handler invalidates
+  the maps table. New root cause candidate: clone maps the extracted lib vs
+  stock mapping the split APK.
+- `extractNativeLibs=false` + stock-exact offset (negative): the flag is real
+  (`nativeloader` maps `libpairipcore.so` from the split), and a de-linked split
+  puts the lib at the stock `0x140c000` with the map_files link to the clone
+  split; the clone still dies at the same `0xe2f2e617cdfb5459` asset-trap
+  SIGSEGV. Mapping shape is not the 161981 discriminator. The stock phone passes
+  the native VM (loads `libsqliteJni`) and dies only after the licensing request;
+  the clone dies earlier at 161981. gmsaas clone test: **FAIL, clone-specific**
+  — Play-licensed stock green, clone 5/5 at the same 161981 SIGSEGV before any
+  license check; mapping + sanitizer are necessary but not sufficient. Next: the
+  earlier VM branch (208958 vs 83532), runtime program-buffer patch.
+- Next: gmsaas clone PASS/FAIL; if FAIL, stop sanitizer-rule iteration and
+  choose a Morphe B native patch or stock + Vector only. >=5.0 productization
+  is still the main path.
+- Handoff: [HANDOFF_2026-11-27_197500_NEXT.md](HANDOFF_2026-11-27_197500_NEXT.md).
+  Graph/probabilities: `tmp-grid-lab/pairip-197500/ATTEMPT_GRAPH.md`.
+
+### 2026-11-28 — donor lib + re-signed stock (identity closed)
+
+- **Donor lib FAIL:** `libpairipcore.so` loaded from the Play-signed stock split
+  (`Runtime.loadLibrary0` → `nativeLoad`, origin classloader `clns-8`; lab flag
+  `gpp.pairipLabDonorLib`); tombstone maps `r-x 140c000 …/com.grindrapp.android-…/split_config.arm64_v8a.apk`;
+  same 161981 SIGSEGV (`0xe2f2e617cdfb5459`). The lib backing APK is not the
+  check.
+- **Re-signed stock FAIL — signature:** Play stock content/package, no LSPatch,
+  Manager lab key → same 161981; Play-signed stock on the same gmsaas instance
+  passes the native VM (`SignatureCheck ok`, `LicenseClient`, `VM exiting 0`).
+  The **re-signed base APK (signature/signing block)** is the discriminator;
+  package/path/fd/wrapper/mapping/split signature are ruled out.
+- Rootless clone is definitively blocked by the clone identity (signature).
+  Remaining rootless: per-version VM program/interpreter patch (Morphe B) or the
+  pairipfix/StartupLauncher stub. Stock + Vector (>=5.0) unaffected.
+- Doc: [SESSION_2026-11-28_197500_DONOR_RESIGN.md](SESSION_2026-11-28_197500_DONOR_RESIGN.md).
+
+### 2026-11-29 - Phase 1 close: kernel <5 negative + settings matrix (P1.5/P1.8)
+
+- **Kernel <5 negative PASS (A2 Lite 4.9.337, alloy 6BE9E9FB...):**
+  `GppSeccomp: mapsan rules=0x183 backend=unsupported kernel<5 reason=no_new_listener`,
+  `GppEngine: status=unsupported backend=unsupported`; status file
+  `{"status":"unsupported","backend":"unsupported"}`; Manager row
+  **unsupported**. The stock app then hits the known 161981 path: on kernel <5
+  the engine correctly does not install. DenyList restored; stock/`.plus` intact.
+- **Settings matrix PASS (gmsaas 6.1.57, stock + Vector):** pack 197500
+  `rules=0x183 backend=usernotif`, `filter installed`, `status=installed`,
+  `init_ok`, license OK; engine row **applied**; hook notes
+  skipped/partial truthful; Chat indicators ON/OFF/restart cycle truthful;
+  Vector modding OFF = stock (0 module lines), ON = engine applied again;
+  Command Prefix round-trip. Hook summary baseline
+  `enabled=7 partial=7 skipped=14 disabled=1 failed=0`.
+- **F1 fixed (HIGH):** the Alloy Manager's libxposed bridge treated the Kotlin
+  `object` as Java statics -> `null receiver`, `Vector: unavailable`,
+  hot-reload dead. The façade now reads `INSTANCE` and invokes the members on
+  it (`getStatusLine` instead of the private field).
+- **F2 fixed (MEDIUM):** the engine row showed a stale `applied` when
+  `Modding active` was off. The status JSON now carries `pid`; the Manager
+  checks kernel `unsupported` first (capability, not liveness), then gates
+  `applied` on modding state, host liveness and pid match
+  (`disabled`/`not running` otherwise). Final alloy `598033C0...`.
+- **F3 fixed (LOW):** `ButtonSetting` has a label; the hot-reload action is
+  **Reload**.
+- **P1.7 truthfulness:** hook runtime states are stamped with the host
+  `versionCode`; stale states from a previous Grindr build are not shown as
+  current; ON-without-status shows `not running`; intent != achieved shows
+  `restart Grindr to apply`.
+- **F4:** the reference recipe currently ships Vector 3080; the disposable
+  instance was swapped to 3112 for the final >=5.0 re-verify. **F5:** bundled
+  News version text is cosmetic.
+- Docs: [SESSION_2026-11-29_GE5_P15_P18.md](SESSION_2026-11-29_GE5_P15_P18.md),
+  [PLAN_2026-11-29_PHASE2_VM_PATCH.md](PLAN_2026-11-29_PHASE2_VM_PATCH.md).
+  No commits.
+
+### 2026-11-30 - rootless APK identity: signing-block substitutions negative
+
+- Kernel >=5 reference (gmsaas 6.1.57): the clone's APK reads are on the
+  LSPatch **origin** and splits; a seccomp APK-tail redirect (new lab rule)
+  fires but breaks `ApkAssets` resource loading (stock central directory does
+  not match the origin file), so the rule was reverted.
+- Play signing-block substitution on the installed **base**, **arm64 split**,
+  **xxhdpi split**, and the **origin** (stock base), individually and together:
+  every run still dies at `libpairipcore+0x8b124` / pc 161981 with the identical
+  registers. The VM does **not** read the APK signing blocks; the installed
+  package identity (re-signed package / signature-derived state) remains the
+  discriminator, as concluded on 2026-11-28.
+- Kernel >=5 paves the **rooted** stock+Vector engine, not the rootless clone.
+  Remaining rootless route: per-version VM program patch (Phase 2 P2.1); the
+  working alternatives are the 179451 rootless clone and 197500 stock+Vector.
+- Doc: [SESSION_2026-11-30_ROOTLESS_APK_SIG.md](SESSION_2026-11-30_ROOTLESS_APK_SIG.md).
+
+### 2026-11-30 - P2.1 VM branch discovery: negative, opcode is runtime state
+
+- Full pc-write traces captured on the real clone (MI Note 2, K payload) and on
+  Play-signed stock (same phone, new stop condition: stock maps
+  `libpairipcore` from `r-xp 0140c000 … split_config.arm64_v8a.apk`). The
+  `state+0xC` field is an **operand cursor**; the dispatch write (`ip=0x69edc`)
+  is the instruction stream. The old anchors `161981/208958/83532` are loop
+  bodies/cursors, not the branch; the clone's fatal tail is
+  `322453 → 322521 → 229105 → 229113 → 369084 → 443126 → 62665`.
+- Decisive: cursor `203513` is decoded by `0x570xx` on the clone (→ `73804`,
+  tamper) and by `0x61cxx` on stock (→ `226247`, success). The opcode id is
+  runtime state (`[sp+0x44]`), so the same program byte has no fixed meaning;
+  a fixed-offset pack byte cannot be shown to flip the branch.
+- Candidate A (`443126 04 00→08 00`, fatal record) applied
+  (`applied=1 offset=443126`), crash identical → negative. Clone runs 129,868
+  dispatch entries with spin/timeout loops (`199112 ×228`, `304055 ×91`, …) vs
+  stock 12,901 ending at `pc=0`.
+- Next: opcode-id trace (fix the emulator dispatch hook or perf-break
+  `0x6997C`), timeout-loop instrumentation, record decode with the
+  `pairip.exe` key (`0x4b81f`). Device payload/pack restored; no commits.
+- Doc: [SESSION_2026-11-30_P21_VM_BRANCH.md](SESSION_2026-11-30_P21_VM_BRANCH.md).
+
+### 2026-11-30 - P2.1 opcode-id trace: no viable runtime hook, data-dependent branch
+
+- Built the opcode-id trace on the real clone and Play-signed stock (probe
+  `DISP` line: `(pc, [sp+0x44] oid, w20)` at every dispatch; clone 13,363,
+  stock 15,966). The two instruction streams share **no run of >=7
+  dispatches**; 40 cursors run **different opcodes** (e.g. `168589`: clone 79,
+  stock 33) -> the opcode id is runtime state, not a static byte.
+- Last common cursor `203513` runs the **same** oid (76) on both sides but
+  takes different successors (clone `386938` -> tamper, stock `226255` ->
+  success). The program buffer at `203513` is identical around the branch; the
+  condition is a VM register (check slots `0x15cf0`/`0x18951`/`0x61e58` =
+  hashes/0 vs `1`). Patching those slots at the branch via the probe
+  (`DWPATCH pc=203513` x3) did not flip it (race).
+- Verdict: no differing opcode id/key to force, no spin/timeout loop (earlier
+  hot runs were operand-cursor repeats); forcing the branch needs a native
+  stack write or `.text` hook (forbidden) or faking the closed signature check.
+  Program-pack approach closed for 197500 unless the oid-76 handler/condition
+  is decoded. Current clone maps the lib from its split APK (`0x140c000`).
+- Doc: [SESSION_2026-11-30_P21_VM_BRANCH.md](SESSION_2026-11-30_P21_VM_BRANCH.md) §8.
+
+### 2026-11-30 - P2.1 producer trace: native check, 197500 pack path closed
+
+- Instrumented `bl 0x6e040` (`0x69968`) and the check slots. `oid=76` at
+  `203513` is stable in every run, but it maps to the `0x6e040` **default**
+  case (`0x82338`; 145/186 table entries are default), so the semantics are in
+  the dispatch-key handler, not the oid case.
+- Producer: the clone's `0x15cf0`/`0x18951`/`0x8b81`/`0x17fe0`/`0x1d53d` are
+  **byte-equal to the asset** (never written); Play stock writes `1`/`0x1a008d`.
+  A pre-resume write watch on `prog+0x15cf0` fired **zero** times on the clone:
+  the native check success write never happens.
+- Verdict: the branch consumes the absence of the native signature/package
+  result; no VM-side constant/record to patch. **197500 program-pack path
+  closed**; rootless 197500 needs the package identity (closed) or a native VM
+  patch. Device payload/pack restored; no commits.
+- Doc: [SESSION_2026-11-30_P21_VM_BRANCH.md](SESSION_2026-11-30_P21_VM_BRANCH.md) §10.
+
+### 2026-12-01 - 197500 stock + Vector + trap + pairipfix on the A2 Lite: SIGSYS
+
+- Pulled the Play 197500 (26.25.0) base + arm64/it/xxhdpi from the MI Note 2
+  and installed it on the A2 Lite (Android 15, kernel 4.9.337, Magisk + Vector
+  3112). Stock control: `SignatureCheck: Signature check ok`, `LicenseClient`,
+  `LicenseActivity` (license absent), no SIGSEGV/SIGSYS.
+- Built the Alloy lab module with `-Pgpp.pairipLabPairipfix=true
+  -Pgpp.pairipLabPairipfixStock=true` (new stock-package flag) and the seccomp
+  `.so` with `-Pre5Trap` (`-DGPP_ENABLE_PRE_5_TRAP=1`). The trap backend
+  installs (`backend=trap`, rules `0x183`), the maps/status sanitizer serves
+  the VM (`dropped=3`), the fork child exits 0, and all four pairipfix groups
+  apply 4/4 (`licenseCheckState=FULL_CHECK_OK`).
+- The process still dies ~0.5-1.3 s after the hooks with
+  `Zygote: ... exited due to signal 31`. Strace: map_files -> `/dev/urandom`
+  -> the known `0xe2f2e617cdfb5459` (161981) canary SIGSEGV ->
+  `rt_sigaction(SIGSEGV, NULL)` -> fatal SIGSYS on the next trapped
+  `openat("/proc/<pid>/comm")`; the real `SigCgt` clears SIGSYS at death. The
+  VM's anti-tamper resets the SIGSYS disposition; the trap backend cannot pass
+  the final check. Variants (rules `0x182`, no `rt_sigaction` trap, NNP fake,
+  pairipfix off) all still SIGSYS.
+- Verdict: **197500 stock + Vector is not green on kernel 4.9**; the green
+  reference remains kernel >= 5 + user-notif (gmsaas 6.1). The fallback
+  **179451 / 26.16.1** LSPatch clone is green on the A2 Lite and on the
+  Motorola Razr 50 Ultra (Android 17, rootless): `LoginActivity`, mapping pack
+  179451, bridge, 19 hooks enabled / 0 failed.
+- Device: A2 Lite stock restored to the normal `LicenseActivity` (Alloy
+  disabled/unscoped); clone + Manager installed; product `.so` restored
+  (`F710AC16…`); MI Note 2/P30 untouched; no commits.
+- Doc: [SESSION_2026-12-01_197500_A2LITE_TRAP.md](SESSION_2026-12-01_197500_A2LITE_TRAP.md).

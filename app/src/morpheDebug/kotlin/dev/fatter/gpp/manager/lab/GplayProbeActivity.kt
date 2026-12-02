@@ -108,11 +108,7 @@ class GplayProbeActivity : Activity() {
             val success = try {
                 PlayGrindrDownloadStep(
                     bundleFile = bundle,
-                    requestedVersionCode = requested,
-                    fallbackToTipOnFailure = fallback,
-                    downloadFile = { context, out, url, print ->
-                        LabSequentialDownload.download(context, out, url, print)
-                    },
+                    targetVersionCode = requested,
                 ).execute(this@GplayProbeActivity, print)
                 true
             } catch (t: Throwable) {

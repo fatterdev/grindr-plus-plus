@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "versionCode": 197500,
+  "enabled": true,
+  "mode": "sanitize",
+  "rules": 387,
+  "dump": false,
+  "prctlSeccomp": true,
+  "rewriteMapFiles": false,
+  "notes": "Stock + Vector 3112 E2E green with rules=0x183 (REALFD|STATUS|DEX|MEMFD); rewriteMapFiles is forced true for the clone in code. Set enabled=false to ship the stock+Vector path without the sanitizer."
+}

@@ -109,7 +109,15 @@ object MappingDictionary {
      */
     fun loadFromModuleApk(modulePath: String, versionCode: Int): MappingPack? {
         val assetPath = "$ASSET_DIR/$versionCode.json"
-        val json = runCatching {
+        // Module classloader: reads the actually-loaded APK, robust to a stale
+        // modulePath after an APK update (Vector cache).
+        val classLoaderJson = runCatching {
+            MappingDictionary::class.java.classLoader
+                ?.getResourceAsStream("assets/$assetPath")
+                ?.bufferedReader()
+                ?.use { it.readText() }
+        }.getOrNull()
+        val json = classLoaderJson ?: runCatching {
             ZipFile(File(modulePath)).use { zip ->
                 val entry = zip.getEntry("assets/$assetPath")
                     ?: zip.getEntry(assetPath)

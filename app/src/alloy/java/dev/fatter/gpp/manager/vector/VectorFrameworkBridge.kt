@@ -6,6 +6,7 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import dev.fatter.gpp.core.Constants.GRINDR_PACKAGE_NAME
+import dev.fatter.gpp.core.Constants.REMOTE_PREFS_GROUP
 import dev.fatter.gpp.core.LogSource
 import dev.fatter.gpp.core.Logger
 import io.github.libxposed.service.HookedTarget
@@ -20,7 +21,7 @@ import java.util.concurrent.atomic.AtomicReference
  * Complements [VectorModToggle] (enable/disable); does not replace it.
  */
 object VectorFrameworkBridge {
-    const val PREFS_GROUP = "grindmod_alloy"
+    const val PREFS_GROUP = REMOTE_PREFS_GROUP
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val serviceRef = AtomicReference<XposedService?>(null)
@@ -83,6 +84,17 @@ object VectorFrameworkBridge {
         } catch (t: Throwable) {
             Logger.w("putRemoteBoolean($key): ${t.message}", LogSource.MANAGER)
             false
+        }
+    }
+
+    /** Read a string published by the Alloy module (e.g. PairIP engine status). */
+    fun getRemoteString(key: String): String? {
+        val prefs = remotePreferences() ?: return null
+        return try {
+            prefs.getString(key, null)
+        } catch (t: Throwable) {
+            Logger.w("getRemoteString($key): ${t.message}", LogSource.MANAGER)
+            null
         }
     }
 

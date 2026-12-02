@@ -40,14 +40,19 @@ server-side matrix instead of assuming the Play tip works.
 - Selecting another version clears the post-success "Open Grindr++" state
   so a new flow can start without restarting the Manager.
 
-## Current state (2026-11-12)
+## Current state (2026-11-30)
 
-- 26.16.1 / 179451: working rootless clone target (no PairIP).
-- 26.24.0 / 195444: Play serves it via explicit delivery (the Play tip is
-  still 194910). The refined mapping pack and the native PairIP decrypt pack
-  are published; the matrix row is `untested` until the clone E2E.
-- 26.23.0 / 194910: download + patch + install complete, launch blocked by
-  native PairIP (`libpairipcore.so` SIGSEGV) — matches the matrix.
+- **26.25.0 / 197500: Alloy `working`, Morphe `not_working`.** Stock + Vector
+  (kernel >=5) is the product path; the rootless clone is blocked by the PairIP
+  native signature check. Phase 2 P2.1 is closed negative: the VM branch
+  consumes the absence of the native check result, not a program byte, so no
+  one-patch pack or runtime hook is viable. See
+  [SESSION_2026-11-30_P21_VM_BRANCH.md](lab/pairip/SESSION_2026-11-30_P21_VM_BRANCH.md).
+- **26.16.1 / 179451: Morphe `working`** — the rootless clone target (no
+  PairIP); login + Settings toggle matrix passed on the lab clone.
+- 26.24.0 / 195444: mapping + native decrypt pack published; clone E2E pending.
+- 26.23.0 / 194910: launch blocked by native PairIP (`libpairipcore.so`
+  SIGSEGV); matches the matrix.
 - Older packs: mapping present, download/patch untested.
 
 See [e2e-wave5-install-availability.md](e2e-wave5-install-availability.md)

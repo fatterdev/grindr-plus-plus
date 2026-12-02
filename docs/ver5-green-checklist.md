@@ -25,6 +25,19 @@ Sequence: **Morphe A (in Ver.5) → green → Morphe B**
 | Alloy DexKit | Implemented + login (lab) | [ADR 0006](adr/0006-alloy-dexkit-fingerprints.md); `AlloyDexKit` class + method fingerprint fallbacks; Favorites/OnlineIndicator wired; stock 26.16.1 + Alloy login reached Browse on the A2 Lite; DexKit device checks still pending |
 | Morphe B bytecodePatch | Recipe landed (default off) | [ADR 0007](adr/0007-morphe-b-bytecodepatch.md); `disable-updates-dialog` void-stub implemented/unit-tested but disabled in the clone default because `DexPool` corrupts Compose interface static methods (`DrawScope`); runtime `Disable updates` hook is the path. Chat/Favorites deferred (surface absent) |
 
+## Final product decision (2026-11-30)
+
+- **26.25.0 / 197500: stock + Vector (Alloy)** is the release path; green on
+  gmsaas Android 14 / kernel 6.1.57 (P1.8: engine `applied`, license OK,
+  Settings matrix truthful).
+- **26.16.1 / 179451: Morphe rootless clone** is the rootless path (no PairIP);
+  login + Settings toggle matrix passed on the lab clone.
+- **197500 Morphe clone: not_working.** Phase 2 P2.1 is closed negative: the
+  PairIP VM branch consumes the absence of the native check result, not a
+  program byte; no one-patch pack or runtime hook is viable. The Install matrix
+  marks the row `not_working` and points to 179451 for the rootless clone. See
+  [SESSION_2026-11-30_P21_VM_BRANCH.md](lab/pairip/SESSION_2026-11-30_P21_VM_BRANCH.md).
+
 ## Residual product debt (honest skips)
 
 1. Remap Chat terminal (`ChatTerminal.HANDLER`) when inbound processor confirmed

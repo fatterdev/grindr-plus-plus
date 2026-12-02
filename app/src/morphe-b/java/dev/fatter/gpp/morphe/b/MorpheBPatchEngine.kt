@@ -17,6 +17,8 @@ class MorpheBPatchEngine(
     private val labStubStartupLauncher: Boolean = false,
     /** LAB ONLY: skip the SignatureCheck/LicenseClient DEX stubs (integrity experiment). */
     private val labSkipIntegrityStubs: Boolean = false,
+    /** LAB ONLY: prepend `super.onCreate()` to the VM `onCreate` bridges. */
+    private val labDeVirtualizeLifecycle: Boolean = false,
 ) {
     fun apply(inputApks: List<File>, print: Print): MorpheBApplyResult {
         val base = selectBaseApk(inputApks)
@@ -41,6 +43,7 @@ class MorpheBPatchEngine(
                 print,
                 stubStartupLauncher = labStubStartupLauncher,
                 stubIntegrity = !labSkipIntegrityStubs,
+                deVirtualizeLifecycle = labDeVirtualizeLifecycle,
             )
             if (pairIp.present && pairIp.packApplied) {
                 applied += "pairip-static-decrypt"

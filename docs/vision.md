@@ -9,6 +9,25 @@ Official product vision for the Ver.5 release line. Implementation details live 
    `remote → device cache → module assets → literals`, with safe fallback at every step. Missing or invalid packs must **not** abort init. See `MappingDictionary.loadForVersion` in `app/src/main/java/com/grindrplus/core/mapping/MappingDictionary.kt` and [remote-mapping-packs.md](remote-mapping-packs.md).
 3. **Personal / lab use must not constrain architecture** — Convenience for a single maintainer device or lab Grindr build must never freeze hard version gates, cosmetic Settings, or cross-version literal fallbacks into the product contract.
 
+## Scope update (2026-11-28)
+
+- **Kernel <5 is dropped.** The seccomp user-notification backend requires
+  kernel >=5; the pre-5.0 SIGSYS trap backend is archived lab code and is not
+  shipped. The product reports `backend=unsupported` on kernel <5.
+- **The rootless clone identity is closed.** The PairIP native VM checks the
+  installed APK (re-signing); donor-lib, re-signed-stock and Play signing-block
+  substitutions all fail at 161981. Morphe A/B rootless remains **lab-only**;
+  the per-version VM patch was closed negative for 197500 on 2026-11-30 (the
+  branch consumes the absence of the native check result, not a program byte),
+  so it is not a version-agnostic product promise. See
+  [SESSION_2026-11-30_P21_VM_BRANCH.md](lab/pairip/SESSION_2026-11-30_P21_VM_BRANCH.md).
+- **Product road:** >=5.0 **stock + Vector** (rooted, Play-signed stock) is the
+  release path. Consolidation sequence: (1) stock+Vector runtime patch engine +
+  UI; (2) clone VM patch engine + unified UI. See
+  [adr/0011-ge5-scope-kernel5-drop.md](adr/0011-ge5-scope-kernel5-drop.md).
+- The historical sequence below (Morphe A → Ver.5 green → Morphe B) is retained
+  for context; the >=5.0 stock+Vector path is the release gate.
+
 ## What Ver.5 includes
 
 | Pillar | Meaning |

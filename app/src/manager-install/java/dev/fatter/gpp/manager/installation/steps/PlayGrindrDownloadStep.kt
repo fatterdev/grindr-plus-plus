@@ -37,7 +37,8 @@ class PlayGrindrDownloadStep(
             return
         }
 
-        val preferredVersionCode = if (targetVersionCode == null) {
+        val requestedVersionCode = targetVersionCode ?: 0L
+        val preferredVersionCode = if (requestedVersionCode == 0L) {
             preferredPackVersionCode(context)
         } else {
             0L
@@ -62,15 +63,19 @@ class PlayGrindrDownloadStep(
         }
 
         val tipVersionCode = app.versionCode
-        var versionCode = targetVersionCode ?: tipVersionCode
-        val softPreferTarget = targetVersionCode == null &&
+        var versionCode = deliveryTargetVersionCode(
+            requested = requestedVersionCode,
+            packPreferred = preferredVersionCode,
+            tip = tipVersionCode,
+        )
+        val softPreferTarget = requestedVersionCode == 0L &&
             preferredVersionCode > 0L &&
             tipVersionCode > 0L &&
             preferredVersionCode != tipVersionCode
 
         when {
-            targetVersionCode != null -> {
-                print("Requested host versionCode=$targetVersionCode (Play tip=$tipVersionCode)")
+            requestedVersionCode > 0L -> {
+                print("Requested host versionCode=$requestedVersionCode (Play tip=$tipVersionCode)")
             }
             preferredVersionCode > 0L && tipVersionCode == preferredVersionCode -> {
                 print(
@@ -84,7 +89,6 @@ class PlayGrindrDownloadStep(
                         "mapping-pack versionCode=$preferredVersionCode — " +
                         "soft-preferring pack for delivery"
                 )
-                versionCode = preferredVersionCode
             }
         }
         if (versionCode <= 0L) {
@@ -183,6 +187,22 @@ class PlayGrindrDownloadStep(
     }
 
     companion object {
+        /**
+         * Delivery target selection, pure so it is unit-testable.
+         *
+         * Explicit lab request wins; otherwise the newest pack-known versionCode; otherwise
+         * Play's tip. A result of `0` means no valid target was available.
+         */
+        fun deliveryTargetVersionCode(
+            requested: Long,
+            packPreferred: Long,
+            tip: Long,
+        ): Long = when {
+            requested > 0L -> requested
+            packPreferred > 0L -> packPreferred
+            else -> tip
+        }
+
         /** Highest versionCode from embedded mapping index; 0 if unavailable. */
         fun preferredPackVersionCode(context: Context): Long {
             return try {

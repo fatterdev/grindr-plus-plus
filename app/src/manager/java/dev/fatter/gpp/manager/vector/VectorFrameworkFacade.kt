@@ -7,16 +7,29 @@ import dev.fatter.gpp.core.Logger
 
 /**
  * Reflection façade so Morphe Manager compiles without alloy-only libxposed/service.
+ *
+ * The alloy bridge is a Kotlin `object`, so its members are instance methods on
+ * the `INSTANCE` singleton — not Java statics. Invoking them with a `null`
+ * receiver fails with "null receiver"; read the `INSTANCE` field and invoke on
+ * it instead.
  */
 object VectorFrameworkFacade {
     private const val BRIDGE = "dev.fatter.gpp.manager.vector.VectorFrameworkBridge"
 
+    private fun bridgeClass(): Class<*> = Class.forName(BRIDGE)
+
+    private fun bridgeInstance(): Any {
+        val clazz = bridgeClass()
+        return clazz.getField("INSTANCE").get(null)
+            ?: error("VectorFrameworkBridge.INSTANCE is null")
+    }
+
     fun start(context: Context) {
         if (!DeliveryChannel.current.isRootedModule) return
         runCatching {
-            Class.forName(BRIDGE)
-                .getMethod("start", Context::class.java)
-                .invoke(null, context)
+            val instance = bridgeInstance()
+            instance.javaClass.getMethod("start", Context::class.java)
+                .invoke(instance, context)
         }.onFailure {
             Logger.w("VectorFrameworkBridge.start: ${it.message}", LogSource.MANAGER)
         }
@@ -25,14 +38,16 @@ object VectorFrameworkFacade {
     fun statusLine(): String {
         if (!DeliveryChannel.current.isRootedModule) return ""
         return runCatching {
-            Class.forName(BRIDGE).getDeclaredField("statusLine").get(null) as String
+            val instance = bridgeInstance()
+            instance.javaClass.getMethod("getStatusLine").invoke(instance) as String
         }.getOrDefault("Vector: unavailable")
     }
 
     fun isConnected(): Boolean {
         if (!DeliveryChannel.current.isRootedModule) return false
         return runCatching {
-            Class.forName(BRIDGE).getMethod("isConnected").invoke(null) as Boolean
+            val instance = bridgeInstance()
+            instance.javaClass.getMethod("isConnected").invoke(instance) as Boolean
         }.getOrDefault(false)
     }
 
@@ -42,12 +57,11 @@ object VectorFrameworkFacade {
             return
         }
         runCatching {
-            val bridge = Class.forName(BRIDGE)
-            val callbackClass = Class.forName("kotlin.jvm.functions.Function2")
-            // Use method that takes Function2 via Kotlin - invoke through MethodHandles is messy.
-            // Direct: getMethod("requestCodeHotReload", Function2) — Kotlin generates that.
-            val method = bridge.methods.first { it.name == "requestCodeHotReload" }
-            method.invoke(null, onResult)
+            val instance = bridgeInstance()
+            val method = instance.javaClass.methods.first {
+                it.name == "requestCodeHotReload"
+            }
+            method.invoke(instance, onResult)
         }.onFailure {
             onResult(false, it.message ?: "hot-reload unavailable")
         }
@@ -56,9 +70,22 @@ object VectorFrameworkFacade {
     fun putRemoteBoolean(key: String, value: Boolean): Boolean {
         if (!DeliveryChannel.current.isRootedModule) return false
         return runCatching {
-            Class.forName(BRIDGE)
-                .getMethod("putRemoteBoolean", String::class.java, Boolean::class.javaPrimitiveType)
-                .invoke(null, key, value) as Boolean
+            val instance = bridgeInstance()
+            instance.javaClass.getMethod(
+                "putRemoteBoolean",
+                String::class.java,
+                Boolean::class.javaPrimitiveType,
+            ).invoke(instance, key, value) as Boolean
         }.getOrDefault(false)
+    }
+
+    /** Read a string published by the Alloy module (e.g. PairIP engine status). */
+    fun getRemoteString(key: String): String? {
+        if (!DeliveryChannel.current.isRootedModule) return null
+        return runCatching {
+            val instance = bridgeInstance()
+            instance.javaClass.getMethod("getRemoteString", String::class.java)
+                .invoke(instance, key) as String?
+        }.getOrNull()
     }
 }

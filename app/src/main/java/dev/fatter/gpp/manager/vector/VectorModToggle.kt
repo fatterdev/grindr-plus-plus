@@ -40,6 +40,18 @@ object VectorModToggle {
 
     fun isCliAvailable(): Boolean = resolveCli() != null
 
+    /** Running host PID (root), or null when the process is not running. */
+    fun hostPid(packageName: String = GRINDR_PACKAGE_NAME): Int? {
+        val result = runSu("pidof $packageName")
+        Logger.i(
+            "hostPid($packageName): exit=${result.exitCode} " +
+                "out=${result.stdout.trim()} err=${result.stderr.take(80)}",
+            LogSource.MANAGER,
+        )
+        if (result.exitCode != 0) return null
+        return result.stdout.trim().split(Regex("\\s+")).firstOrNull()?.toIntOrNull()
+    }
+
     /**
      * @param enable true to enable module + ensure Grindr in scope; false to disable module
      */
@@ -107,8 +119,13 @@ object VectorModToggle {
 
     private data class SuResult(val exitCode: Int, val stdout: String, val stderr: String)
 
-    private fun runSu(command: String): SuResult {
-        val process = ProcessBuilder("su", "-c", command)
+    private fun runSu(command: String, mountMaster: Boolean = false): SuResult {
+        val args = if (mountMaster) {
+            listOf("su", "--mount-master", "-c", command)
+        } else {
+            listOf("su", "-c", command)
+        }
+        val process = ProcessBuilder(args)
             .redirectErrorStream(false)
             .start()
         val stdout = process.inputStream.bufferedReader().readText()
@@ -119,5 +136,18 @@ object VectorModToggle {
             return SuResult(-1, stdout, "timeout")
         }
         return SuResult(process.exitValue(), stdout, stderr)
+    }
+
+    /** Read a root-only file (e.g. the host's PairIP engine status). */
+    fun readRootFile(path: String): String? {
+        // The app's per-app mount namespace hides other packages' data dirs;
+        // --mount-master reads the global /data view.
+        val result = runSu("cat $path", mountMaster = true)
+        Logger.i(
+            "readRootFile($path): exit=${result.exitCode} " +
+                "out=${result.stdout.length} err=${result.stderr.take(120)}",
+            LogSource.MANAGER,
+        )
+        return if (result.exitCode == 0) result.stdout else null
     }
 }

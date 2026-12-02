@@ -1,0 +1,8 @@
+{
+  "versionCode": 197500,
+  "package": "com.grindrapp.android",
+  "libs": [
+    "libsqliteJni.so"
+  ],
+  "note": "Pre-PairIP 179451 (26.16.1) libsqliteJni JNI-compatible shim: no PairIP DT_INIT/hidden RX segment, boots the 197500 clone. The 197500 RX dump is preserved in libsqliteJni.rxpack.so and libsqliteJni.so.rx.*"
+}
