@@ -486,7 +486,9 @@ object GrindrPlus {
 
         if ((Config.get("reset_database", false) as Boolean)) {
             Logger.i("Resetting database...", LogSource.MODULE)
-            database.clearAllTables()
+            withContext(Dispatchers.IO) {
+                database.clearAllTables()
+            }
             Config.put("reset_database", false)
         }
         if (DeliveryChannel.current.isRootedModule) {
